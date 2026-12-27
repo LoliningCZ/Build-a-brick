@@ -52,6 +52,7 @@ export function createUi({ model, commands, getPlacement, goHome }) {
     far: 'That is too far from the building.',
     overlap: 'There is already a wall there.',
     opening: 'A door or window is in the way there.',
+    bend: 'It cannot bend further around its doors and windows.',
     openings: 'Its doors and windows would no longer fit.',
   };
   const roomFor = (type) => model.walls.some((wall) => findSpot(wall, type, wall.length / 2, wall.height / 2, { touches: touchesOn(wall, model.walls) }));
@@ -78,7 +79,7 @@ export function createUi({ model, commands, getPlacement, goHome }) {
       return `Click a wall to place the ${placing}. Press Esc to stop.`;
     }
     if (selectedId) return 'Drag to move it. Drag a dot to scale it. Press Delete to remove it.';
-    if (selectedWallId) return 'Drag a round handle to reshape the room. Press Delete to remove the wall.';
+    if (selectedWallId) return 'Drag an end to reshape the room, or the middle to bend the wall. Press Delete to remove it.';
     if (!model.walls.length) return 'Press + to build a wall.';
     if (!model.walls.some((wall) => wall.openings.length)) return 'Press + to add a wall, a door or a window. Hold a wall to change it.';
     return 'Tap a door or window to open it. Hold it, or a wall, to change it.';

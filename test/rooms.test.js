@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MeshBasicMaterial } from 'three';
+import { MeshBasicMaterial, Vector3 } from 'three';
 import { createCommands } from '../src/commands.js';
+import { bulgeOf, placeAt, placeOn, widestOpening } from '../src/curve.js';
 import { FINISHES, defaultFinish } from '../src/finishes.js';
 import { joinWall, touchesOn } from '../src/joints.js';
-import { createModel, createWall } from '../src/model.js';
+import { createModel, createWall, turnAround } from '../src/model.js';
 import { add, aside, distance, insidePolygon, towards } from '../src/plane.js';
 import { createRandom } from '../src/random.js';
-import { reshape } from '../src/reshape.js';
+import { bendWall, mostBend, reshape } from '../src/reshape.js';
 import { findRooms } from '../src/rooms.js';
 import { buildFloor } from '../src/floors.js';
 import { buildWallGroup, describeWall, standOn } from '../src/wall-group.js';
@@ -204,5 +205,92 @@ test('the floor fills the room and stays inside it', () => {
       area += ((position.getX(b) - position.getX(a)) * (position.getY(c) - position.getY(a)) - (position.getX(c) - position.getX(a)) * (position.getY(b) - position.getY(a))) / 2;
     }
     assert.ok(area > room.area * 0.93 && area < room.area, `${area} of ${room.area}`);
+  }
+});
+
+test('half circles make a round tower, with the outside all around', () => {
+  const { model, commands } = build([[-2, 0], [2, 0]]);
+  commands.bendWall(model.walls[0].id, Math.PI);
+  commands.addWall([2, 0], [-2, 0]);
+  assert.equal(model.walls.length, 2);
+  commands.bendWall(model.walls[1].id, model.walls[0].bend > 0 === (model.walls[0].a[0] < 0) ? Math.PI : -Math.PI);
+  const rooms = findRooms(model.walls);
+  assert.equal(rooms.length, 1);
+  assert.ok(Math.abs(rooms[0].area - Math.PI * 4) < 0.05);
+  for (const wall of model.walls) {
+    assert.ok(wall.bend > 0, 'bulges to the outside');
+    assert.ok(Math.abs(wall.length - Math.PI * 2) < 1e-9);
+    for (let s = 0; s <= wall.length; s += 0.3) assert.ok(Math.abs(Math.hypot(...placeAt(wall, s, 0.1)) - 2.1) < 1e-9);
+  }
+  // A wall straight through the middle makes two rooms of it.
+  commands.addWall([0, -3], [0, 3]);
+  assert.deepEqual(areas(model.walls).map((v) => Math.round(v * 10) / 10), [6.3, 6.3]);
+});
+
+test('places on a curved wall can be found back, and it turns around in place', () => {
+  for (const bend of [-3.1, -1, 0, 0.4, Math.PI / 2, Math.PI]) {
+    const wall = createWall(1, [1, 2], [4, -1], undefined, 3, bend);
+    assert.ok(distance(placeAt(wall, 0), wall.a) < 1e-9 && distance(placeAt(wall, wall.length), wall.b) < 1e-9);
+    for (const [along, off] of [[0.1, 0.2], [wall.length / 2, -0.3], [wall.length - 0.2, 0.05]]) {
+      const place = placeAt(wall, along, off);
+      const found = placeOn(wall, place);
+      assert.ok(Math.abs(found.along - along) < 1e-6 && Math.abs(found.off - off) < 1e-6);
+      const turned = structuredClone(wall);
+      turnAround(turned);
+      assert.ok(distance(placeAt(turned, wall.length - along, -off), place) < 1e-9);
+    }
+  }
+});
+
+test('walls that stand against a wall follow when it bends, and undo puts them back', () => {
+  const { model, commands } = build(SQUARE, [[2.5, 0], [2.5, 4]]);
+  const front = model.walls[0];
+  const before = JSON.stringify(model);
+  commands.bendWall(front.id, 0.8);
+  const middle = model.walls.at(-1);
+  assert.ok([middle.a, middle.b].some((p) => distance(p, placeAt(model.walls[0], model.walls[0].length / 2)) < 1e-9));
+  assert.ok(Math.abs(Math.abs(middle.length - 4) - Math.abs(bulgeOf(model.walls[0]))) < 1e-9);
+  assert.equal(findRooms(model.walls).length, 2);
+  commands.undo();
+  assert.equal(JSON.stringify(model), before);
+});
+
+test('a wall stops bending when a door or window no longer fits', () => {
+  const { model, commands } = build([[0, 0], [4, 0]]);
+  const { id } = model.walls[0];
+  assert.equal(mostBend(model.walls[0]), Math.PI);
+  commands.addOpening(id, 'window', 2, 1.5);
+  commands.resizeOpening(model.walls[0].openings[0].id, { right: true }, 3.2, 1.5);
+  const most = mostBend(model.walls[0]);
+  assert.ok(most > 0.1 && most < 2);
+  assert.equal(bendWall(model.walls, id, most * 0.99).problem, null);
+  assert.equal(bendWall(model.walls, id, most * 1.02).problem, 'openings');
+  // On a tight curve, new ones start smaller and cannot grow too wide.
+  const { model: tower, commands: change } = build([[0, 0], [2.4, 0]]);
+  change.bendWall(tower.walls[0].id, Math.PI);
+  change.addOpening(tower.walls[0].id, 'window', 1.8, 1.5);
+  const [window] = tower.walls[0].openings;
+  change.resizeOpening(window.id, { right: true }, 9, 1.5);
+  assert.ok(tower.walls[0].openings[0].width <= widestOpening(tower.walls[0]) + 1e-9);
+});
+
+test('a bent wall keeps its shape: nothing is lost, and everything lies on the curve', () => {
+  for (const [material, { shapes, specials }] of Object.entries(FINISHES)) {
+    for (const [i, special] of specials.entries()) {
+      const wall = createWall(1, [-2, 0], [2, 0], { ...defaultFinish(material), shape: shapes[i % shapes.length].id, special: special.id, amount: 0.8 }, 3, i % 2 ? 2 : -2);
+      wall.openings.push({ id: 5, type: 'window', x: 1.4, y: 1, width: 1, height: 1 });
+      const group = buildWallGroup(describeWall(wall, [wall]), materials);
+      standOn(group, wall);
+      const p = new Vector3();
+      group.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh) return;
+        const { position } = o.geometry.attributes;
+        for (let k = 0; k < position.count; k += 7) {
+          p.fromBufferAttribute(position, k).applyMatrix4(o.matrixWorld);
+          const { along, off } = placeOn(wall, [p.x, p.z]);
+          assert.ok(along > -0.3 && along < wall.length + 0.3 && Math.abs(off) < 0.7, `${material} ${special.id}: ${along} ${off}`);
+        }
+      });
+    }
   }
 });

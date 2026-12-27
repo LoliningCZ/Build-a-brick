@@ -1,6 +1,7 @@
 // How walls meet. A wall that ends where another one ends is cut slantwise, so the two form a clean
 // corner at any angle. A wall that ends against the side of another one stops just inside it.
-import { SAME, add, aside, cross, dot, placeOn, samePlace, towards } from './plane.js';
+import { crossings, directionAt, placeOn } from './curve.js';
+import { SAME, add, aside, cross, dot, samePlace } from './plane.js';
 
 /** The ledge sticks out further than the wall, and reaches past its end. */
 const LEDGE_OUT = 0.07;
@@ -8,7 +9,8 @@ const LEDGE_END = 0.1;
 /** Very sharp corners would grow a long spike. */
 const LONGEST_SPIKE = 4;
 
-const ends = (wall) => [[wall.a, towards(wall.a, wall.b)], [wall.b, towards(wall.b, wall.a)]];
+/** Both ends of a wall, with the direction from there into the wall. */
+const ends = (wall) => [[wall.a, directionAt(wall, 0)], [wall.b, directionAt(wall, wall.length).map((v) => -v)]];
 
 /** All walls that touch the place, except by their ends: { wall, along }. */
 export function wallsThrough(point, walls, ignoreId) {
@@ -53,8 +55,8 @@ function joinEnd(wall, point, into, walls) {
     }
   }
 
-  for (const { wall: through } of wallsThrough(point, walls, wall.id)) {
-    let normal = aside(towards(through.a, through.b));
+  for (const { wall: through, along } of wallsThrough(point, walls, wall.id)) {
+    let normal = aside(directionAt(through, along));
     if (dot(normal, into) < 0) normal = [-normal[0], -normal[1]];
     const deep = through.thickness / 2 - 0.02;
     const [steep, slant] = [Math.max(0.2, dot(normal, into)), Math.abs(dot(normal, left))];
@@ -77,20 +79,7 @@ export function touchesOn(wall, walls) {
       const { along, off } = placeOn(wall, end);
       if (Math.abs(off) < SAME && along > SAME && along < wall.length - SAME) block(along, other.thickness / 2);
     }
-    const crossing = crossWalls(wall, other);
-    if (crossing) block(crossing.along, other.thickness / 2);
+    for (const { along } of crossings(wall, other)) block(along, other.thickness / 2);
   }
   return touches;
-}
-
-/** Where two walls cross in the middle of both, or null. */
-export function crossWalls(wall, other) {
-  const [d, e] = [towards(wall.a, wall.b), towards(other.a, other.b)];
-  const turn = cross(d, e);
-  if (Math.abs(turn) < 1e-4) return null;
-  const between = [other.a[0] - wall.a[0], other.a[1] - wall.a[1]];
-  const along = cross(between, e) / turn;
-  const otherAlong = cross(between, d) / turn;
-  if (along < SAME || along > wall.length - SAME || otherAlong < SAME || otherAlong > other.length - SAME) return null;
-  return { along, otherAlong };
 }

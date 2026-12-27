@@ -380,6 +380,7 @@ export function buildVines(wall, seams, materials) {
       draw(opennessOf);
       [drapedStems, drapedLeaves].forEach((copies, i) => {
         meshes[i].instanceMatrix.array.set(copies.matrices.subarray(0, copies.count * 16));
+        meshes[i].userData.bend?.(meshes[i].instanceMatrix.array, copies.count);
         meshes[i].instanceMatrix.needsUpdate = true;
       });
     };

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { createBuilding } from './building.js';
 import { createCamera } from './camera.js';
+import { dipOf, placeAt, stepsAlong } from './curve.js';
 import { openingAt } from './openings.js';
 import { createField } from './field.js';
 import { createMarkers } from './markers.js';
@@ -53,7 +54,26 @@ export function createView(canvas, biome) {
   );
   const outlineFrame = new THREE.Group().add(outline);
   outline.visible = false;
-  scene.add(outlineFrame);
+  const wallOutline = new THREE.LineSegments(new THREE.BufferGeometry(), outline.material);
+  wallOutline.frustumCulled = false;
+  scene.add(outlineFrame, wallOutline);
+
+  /** Lines along all edges of a wall, a little outside it. */
+  function outlineWall(wall) {
+    const out = wall.thickness / 2 + 0.15;
+    const steps = stepsAlong(wall, -0.18, wall.length + 0.18);
+    const lines = [];
+    for (const off of [-out, out]) {
+      const places = steps.map((s) => placeAt(wall, s, off));
+      for (const y of [-0.04, wall.height + 0.08]) {
+        for (let i = 1; i < places.length; i++) lines.push([places[i - 1], y], [places[i], y]);
+      }
+      for (const place of [places[0], places.at(-1)]) lines.push([place, -0.04], [place, wall.height + 0.08]);
+    }
+    for (const s of [steps[0], steps.at(-1)]) for (const y of [-0.04, wall.height + 0.08]) for (const off of [-out, out]) lines.push([placeAt(wall, s, off), y]);
+    wallOutline.geometry.dispose();
+    wallOutline.geometry = new THREE.BufferGeometry().setFromPoints(lines.map(([[x, z], y]) => new THREE.Vector3(x, y, z)));
+  }
 
   /**
    * Shows the building. marked is { wall, opening } or { wall } to outline, scalable adds the dots to a
@@ -63,7 +83,7 @@ export function createView(canvas, biome) {
     const { rooms, changed } = building.show(walls);
     if (changed) {
       building.swing(easedOpenness);
-      const places = walls.flatMap((w) => [w.a, w.b]);
+      const places = walls.flatMap((w) => stepsAlong(w).map((s) => placeAt(w, s)));
       const middle = [0, 1].map((k) => (places.length ? (Math.min(...places.map((p) => p[k])) + Math.max(...places.map((p) => p[k]))) / 2 : 0));
       const radius = Math.max(0, ...places.map((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1])));
       const site = { x: middle[0], z: middle[1], radius };
@@ -74,17 +94,14 @@ export function createView(canvas, biome) {
 
     const opening = marked?.opening;
     handles.show(scalable && opening ? opening : null, marked?.wall);
-    outline.visible = Boolean(marked);
-    if (marked) {
+    outline.visible = Boolean(opening);
+    wallOutline.visible = Boolean(marked) && !opening;
+    if (wallOutline.visible) outlineWall(marked.wall);
+    if (opening) {
       const { wall } = marked;
-      standOn(outlineFrame, wall);
-      if (opening) {
-        outline.scale.set(opening.width + 0.26, opening.height + 0.2, wall.thickness + 0.24);
-        outline.position.set(opening.x + opening.width / 2 - wall.length / 2, opening.y + opening.height / 2 + 0.01, 0);
-      } else {
-        outline.scale.set(wall.length + 0.36, wall.height + 0.12, wall.thickness + 0.3);
-        outline.position.set(0, wall.height / 2 + 0.02, 0);
-      }
+      standOn(outlineFrame, wall, opening.x + opening.width / 2, dipOf(wall, opening.width));
+      outline.scale.set(opening.width + 0.26, opening.height + 0.2, wall.thickness + 0.24);
+      outline.position.set(0, opening.y + opening.height / 2 + 0.01, 0);
     }
     markers.show(signs);
   }
@@ -102,13 +119,18 @@ export function createView(canvas, biome) {
     raycaster.setFromCamera(pointer, camera);
   }
 
-  // Helps to look at the pointer's line of sight from the point of view of one wall.
+  // Helps to look at the pointer's line of sight from the point of view of one part of a wall.
   const stand = new THREE.Object3D();
   const inverse = new THREE.Matrix4();
   const localRay = new THREE.Ray();
-  function lookFrom(wall) {
-    standOn(stand, wall);
+  function lookFrom(wall, along) {
+    standOn(stand, wall, along);
     localRay.copy(raycaster.ray).applyMatrix4(inverse.copy(stand.matrixWorld).invert());
+  }
+  /** A curved wall is looked at in short flat parts, each with its middle and half its length. */
+  function partsOf(wall) {
+    const steps = stepsAlong(wall, 0, wall.length, 0.01);
+    return steps.slice(1).map((to, i) => ({ along: (steps[i] + to) / 2, half: (to - steps[i]) / 2 }));
   }
 
   /** The nearest wall under the pointer, as { wall, x, y, distance } in that wall's own measures, or null. */
@@ -116,12 +138,14 @@ export function createView(canvas, biome) {
     aim(event);
     let nearest = null;
     for (const wall of walls) {
-      lookFrom(wall);
-      const half = new THREE.Vector3(wall.length / 2, wall.height, wall.thickness / 2);
-      const bounds = new THREE.Box3(new THREE.Vector3(-half.x, 0, -half.z), half);
-      if (!localRay.intersectBox(bounds, hit)) continue;
-      const distance = localRay.origin.distanceTo(hit);
-      if (!nearest || distance < nearest.distance) nearest = { wall, x: hit.x + wall.length / 2, y: hit.y, distance };
+      for (const { along, half } of partsOf(wall)) {
+        lookFrom(wall, along);
+        const corner = new THREE.Vector3(half + (wall.bend ? 0.02 : 0), wall.height, wall.thickness / 2);
+        const bounds = new THREE.Box3(new THREE.Vector3(-corner.x, 0, -corner.z), corner);
+        if (!localRay.intersectBox(bounds, hit)) continue;
+        const distance = localRay.origin.distanceTo(hit);
+        if (!nearest || distance < nearest.distance) nearest = { wall, x: hit.x + along, y: hit.y, distance };
+      }
     }
     return nearest;
   }
@@ -129,11 +153,19 @@ export function createView(canvas, biome) {
   /** Where the pointer is on the face of a wall. Carries on past its edges. Used while dragging. */
   function planePoint(event, wall) {
     aim(event);
-    lookFrom(wall);
-    const facing = Math.sign(localRay.origin.z) || 1;
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, facing), -wall.thickness / 2);
-    if (!localRay.intersectPlane(plane, hit)) return null;
-    return { x: hit.x + wall.length / 2, y: hit.y };
+    let nearest = null;
+    for (const { along, half } of partsOf(wall)) {
+      lookFrom(wall, along);
+      const facing = Math.sign(localRay.origin.z) || 1;
+      const plane = new THREE.Plane(new THREE.Vector3(0, 0, facing), -wall.thickness / 2);
+      if (!localRay.intersectPlane(plane, hit)) continue;
+      const x = hit.x + along;
+      if (Math.abs(hit.x) > half + 0.02 && x > 0 && x < wall.length) continue;
+      // The parts at both ends reach further, but only count when the pointer is on none of the others.
+      const distance = localRay.origin.distanceTo(hit) + (x < 0 || x > wall.length ? 1000 : 0);
+      if (!nearest || distance < nearest.distance) nearest = { x, y: hit.y, distance };
+    }
+    return nearest;
   }
 
   /** The [x, z] place under the pointer at some height above the ground, or null when it points at the sky. */

@@ -1,8 +1,9 @@
 // Decides where a new wall goes while you drag it: it holds on to other walls, straightens itself a
 // little, and lines up with what is already there.
 import { MARGIN } from './model.js';
-import { crossWalls, wallsThrough } from './joints.js';
-import { SAME, add, aside, cross, distance, dot, placeOn, samePlace, subtract, towards } from './plane.js';
+import { crossings, directionAt, lengthOf, placeAt, placeOn, stepsAlong } from './curve.js';
+import { wallsThrough } from './joints.js';
+import { SAME, add, aside, cross, distance, dot, samePlace, subtract, towards } from './plane.js';
 
 export const SHORTEST_WALL = 0.8;
 /** How far from the middle of the land you can build. */
@@ -13,6 +14,11 @@ const EIGHTH = Math.PI / 4;
 const keepInReach = (point) => {
   const far = Math.hypot(...point);
   return far > BUILD_REACH ? [(point[0] * BUILD_REACH) / far, (point[1] * BUILD_REACH) / far] : point;
+};
+/** The angle at which a wall runs past a place on it. */
+const angleOf = (wall, point) => {
+  const [dx, dz] = directionAt(wall, placeOn(wall, point).along);
+  return Math.atan2(dz, dx);
 };
 const round = (v, step) => Math.round(v / step) * step;
 
@@ -45,8 +51,8 @@ function hold(walls, point, reach, start = null) {
     const square = start && placeOn(wall, start).along;
     const spot = freeAlong(wall, start && Math.abs(square - along) < reach ? square : along);
     if (spot === null || Math.abs(spot - along) > reach * 2) continue;
-    const place = add(wall.a, towards(wall.a, wall.b), spot);
-    if (start && Math.abs(placeOn(wall, start).off) < SAME) continue;
+    const place = placeAt(wall, spot);
+    if (start && !wall.bend && Math.abs(placeOn(wall, start).off) < SAME) continue;
     if (distance(place, point) < nearest) [best, nearest] = [{ point: place, joined: wall.id, end: null }, distance(place, point)];
   }
   return best;
@@ -70,7 +76,7 @@ export function planEnd(walls, start, point, reach) {
   let long = distance(start.point, target);
   // Straight, square or halfway in between, seen from the land and from the wall it starts on.
   const own = walls.find((w) => w.id === start.joined);
-  const bases = [0, ...(own ? [Math.atan2(own.b[1] - own.a[1], own.b[0] - own.a[0])] : [])];
+  const bases = [0, ...(own ? [angleOf(own, start.point)] : [])];
   let pull = 0.11;
   let straight = null;
   for (const base of bases) {
@@ -108,24 +114,33 @@ export function orderEnds(start, end, camera) {
   return dot(outside, subtract(camera, start.point)) >= 0 ? [start.point, end.point] : [end.point, start.point];
 }
 
+/** Whether a wall runs along another one, too close to it. Used when one of them is curved. */
+function hugs(wall, other) {
+  return stepsAlong(wall, 0, wall.length, 0.001).some((s) => {
+    const { along, off } = placeOn(other, placeAt(wall, s));
+    return Math.abs(off) < 0.3 && along > 0.05 && along < other.length - 0.05
+      && Math.abs(cross(directionAt(wall, s), directionAt(other, along))) < SHARPEST;
+  });
+}
+
 /** Why a wall cannot stand between two places, or null when it can. */
-export function wallProblem(walls, a, b) {
-  const length = distance(a, b);
-  if (length < SHORTEST_WALL) return 'short';
+export function wallProblem(walls, a, b, bend = 0) {
+  if (distance(a, b) < SHORTEST_WALL) return 'short';
   if (Math.max(Math.hypot(...a), Math.hypot(...b)) > BUILD_REACH + 0.01) return 'far';
-  const wall = { id: null, a, b, length };
+  const wall = { id: null, a, b, bend, length: lengthOf(a, b, bend) };
   const direction = towards(a, b);
   for (const other of walls) {
+    if ((wall.bend || other.bend) && (hugs(wall, other) || hugs(other, wall))) return 'overlap';
     const along = towards(other.a, other.b);
     const turn = Math.abs(cross(direction, along));
-    if (turn < SHARPEST) {
+    if (!wall.bend && !other.bend && turn < SHARPEST) {
       // Nearly parallel walls may meet end to end, but not lie on top of each other.
       const [p, q] = [placeOn(other, a), placeOn(other, b)];
       const [from, to] = [Math.max(0, Math.min(p.along, q.along)), Math.min(other.length, Math.max(p.along, q.along))];
       const offAt = (s) => Math.abs(p.off + ((q.off - p.off) * (s - p.along)) / (q.along - p.along));
       if (to - from > 0.05 && Math.min(offAt(from), offAt(to)) < 0.35) return 'overlap';
     }
-    const hits = [crossWalls(other, wall)?.along, ...[a, b].map((end) => wallsThrough(end, [other])[0]?.along)];
+    const hits = [...crossings(other, wall).map((hit) => hit.along), ...[a, b].map((end) => wallsThrough(end, [other])[0]?.along)];
     for (const hit of hits) {
       if (hit !== undefined && other.openings.some((o) => hit > o.x - MARGIN.between && hit < o.x + o.width + MARGIN.between)) return 'opening';
     }
@@ -144,7 +159,7 @@ export function planCorner(walls, from, point, reach) {
   // Lines on which one of the moving walls stands straight or square, seen from its other end.
   const lines = moving.flatMap((wall) => {
     const far = samePlace(wall.a, from) ? wall.b : wall.a;
-    const bases = [0, ...others.filter((w) => samePlace(w.a, far) || samePlace(w.b, far)).map((w) => Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]))];
+    const bases = [0, ...others.filter((w) => samePlace(w.a, far) || samePlace(w.b, far)).map((w) => angleOf(w, far))];
     return bases.flatMap((base) => [0, 1, 2, 3].map((i) => {
       const direction = [Math.cos(base + i * EIGHTH), Math.sin(base + i * EIGHTH)];
       const level = dot(subtract(target, far), direction);

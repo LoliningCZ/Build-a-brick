@@ -62,6 +62,8 @@ export function buildWall(wall, materials) {
       ? buildDoor(opening, thickness, materials)
       : buildWindow(opening, thickness, materials);
     part.position.set(opening.x + opening.width / 2 - length / 2, opening.y, 0);
+    // Doors and windows stay flat when the wall is bent.
+    part.userData.opening = { x: part.position.x, width: opening.width };
     // Lets the scene find and swing the leaves that belong to this opening.
     for (const child of part.children) if (child.userData.openAngle) child.userData.openingId = opening.id;
     group.add(part);

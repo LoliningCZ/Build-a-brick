@@ -154,7 +154,7 @@ function stoneTexture(pattern) {
 
 // Special finishes add small marks to the wall and leave most of it as it is. (Moss, snow and icicles
 // are real shapes: see moss.js, vines.js and ice.js.) The marks run across all planks or stones at once.
-// p is the place on the wall in metres, along follows the wood grain, rgb is the colour to change,
+// p is the place on the wall in metres, as if the wall were straight, along follows the wood grain, rgb is the colour to change,
 // They are only kept on the outside. light is the brightness of the wall's own texture, and glow is light the wall gives off itself.
 const HELPERS = `
   float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -306,8 +306,8 @@ function addMarks(material, much, shift, { special, material: base, shape }) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.MUCH = much;
     shader.uniforms.SHIFT = shift;
-    shader.vertexShader = `varying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n${shader.vertexShader}`
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position;\nvWorldPlace = (modelMatrix * vec4(position, 1.0)).xyz;\nvGrain = uv;');
+    shader.vertexShader = `attribute vec3 place;\nvarying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = place;\nvWorldPlace = (modelMatrix * vec4(position, 1.0)).xyz;\nvGrain = uv;');
     shader.fragmentShader = `varying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n#define WOOD ${wood}\nuniform float MUCH;\nuniform float SHIFT;\n${HELPERS}\n${crackCode}\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `#include <map_fragment>
         float light = 0.35 + 0.65 * smoothstep(0.1, 0.85, dot(diffuseColor.rgb, vec3(0.333)));`)

@@ -1,8 +1,10 @@
 // The building as plain data. Nothing in here knows about three.js.
-// All lengths are in metres. A wall runs over the ground from a to b, which are [x, z] places.
+// All lengths are in metres. A wall runs over the ground from a to b, which are [x, z] places,
+// in a straight line or along part of a circle (see curve.js for its bend).
 // Along a wall, x runs from 0 at a to wall.length at b, and y up from the ground.
 // Seen from its outside, a is the left end and b the right end.
 
+import { lengthOf } from './curve.js';
 import { defaultFinish, describe } from './finishes.js';
 
 /** Starting and smallest sizes. Every door and window can be scaled freely from there. */
@@ -22,8 +24,8 @@ export function applyFinish(wall, finish) {
   wall.thickness = describe(finish).shape.thickness;
 }
 
-export function createWall(id, a, b, finish = defaultFinish('wood'), height = WALL_HEIGHT) {
-  const wall = { id, a: [...a], b: [...b], length: Math.hypot(b[0] - a[0], b[1] - a[1]), height, openings: [] };
+export function createWall(id, a, b, finish = defaultFinish('wood'), height = WALL_HEIGHT, bend = 0) {
+  const wall = { id, a: [...a], b: [...b], bend, length: lengthOf(a, b, bend), height, openings: [] };
   applyFinish(wall, { ...finish });
   return wall;
 }
@@ -31,11 +33,12 @@ export function createWall(id, a, b, finish = defaultFinish('wood'), height = WA
 /** Turns a wall around, so its outside is on the other side. Its doors and windows stay in place. */
 export function turnAround(wall) {
   [wall.a, wall.b] = [wall.b, wall.a];
+  if (wall.bend) wall.bend = -wall.bend;
   for (const o of wall.openings) o.x = wall.length - o.x - o.width;
 }
 
 export function createModel() {
-  return { version: 3, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])] };
+  return { version: 4, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])] };
 }
 
 export const findWall = (model, id) => model.walls.find((w) => w.id === id);

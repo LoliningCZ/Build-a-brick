@@ -1,5 +1,6 @@
 // The land around the building: ground, grass, flowers, sky and sunlight, all built from a biome.
 import * as THREE from 'three';
+import { placeAt, stepsAlong } from './curve.js';
 import { createFixedRandom } from './random.js';
 
 // Grass fills two squares around the place you look at, dense nearby and thinner further out.
@@ -141,7 +142,9 @@ function plantMaterial(shared, biome, reach, vertexColors) {
         if (texture2D(uBuilt, at / ${BUILT_SIZE.toFixed(1)} + 0.5).r > 0.5) size = 0.0;
         transformed *= vec3(1.0 + distance(cameraPosition.xz, at) * 0.035, 1.0, 1.0 + distance(cameraPosition.xz, at) * 0.035) * size;
         float gust = sin(uTime * 1.6 + at.x * 0.45 + at.y * 0.3) + 0.5 * sin(uTime * 3.1 + at.x * 1.7);
-        transformed.xz += vec2(0.11, 0.05) * gust * uWind * position.y * position.y * size;`)
+        transformed.xz += vec2(0.11, 0.05) * gust * uWind * position.y * position.y * size;
+        // No blade leans through a wall into a room.
+        if (texture2D(uBuilt, (placed * vec4(transformed, 1.0)).xz / ${BUILT_SIZE.toFixed(1)} + 0.5).g > 0.5) transformed = vec3(0.0);`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * placed * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = modelMatrix * placed * vec4(transformed, 1.0);');
     // Both sides of a blade use the upward normal.
@@ -206,7 +209,7 @@ function createLight(biome) {
   return [sun, new THREE.HemisphereLight(biome.shadeSky, biome.shadeGround, biome.shadeStrength)];
 }
 
-/** A map of the land seen from above: white where walls and floors keep the grass away. */
+/** A map of the land seen from above: red where walls and floors keep the grass away, and also green inside a room. */
 function createBuiltMap() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 768;
@@ -218,21 +221,23 @@ function createBuiltMap() {
   const scale = canvas.width / BUILT_SIZE;
   function draw(walls, rooms) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-    ctx.fillStyle = ctx.strokeStyle = '#fff';
+    ctx.fillStyle = '#ff0';
     ctx.lineCap = 'square';
     for (const { points } of rooms) {
       ctx.beginPath();
       for (const [x, z] of points) ctx.lineTo(x, z);
       ctx.fill();
     }
-    for (const { a, b, thickness } of walls) {
-      ctx.lineWidth = thickness + 0.38;
+    ctx.strokeStyle = '#f00';
+    ctx.globalCompositeOperation = 'lighter';
+    for (const wall of walls) {
+      ctx.lineWidth = wall.thickness + 0.38;
       ctx.beginPath();
-      ctx.moveTo(...a);
-      ctx.lineTo(...b);
+      for (const s of stepsAlong(wall)) ctx.lineTo(...placeAt(wall, s));
       ctx.stroke();
     }
     texture.needsUpdate = true;

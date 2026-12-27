@@ -334,6 +334,8 @@ export function buildCobwebs(wall, materials, structure) {
       sheet([0, 0, 0], [dir * size, 0, above ? 0 : 0.02], [0, above ? -size * 0.8 : size * 0.85, 0], [0, 0, above ? -0.03 : -0.05], seed);
       finishThreads();
       group.add(into.group);
+      // It turns with its door or window when the wall is bent.
+      into.group.userData.opening = { x: x + width / 2 - length / 2, width };
       corners.push({ id, web: into.group });
     };
     const dir = number % 2 ? 1 : -1;

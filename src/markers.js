@@ -50,6 +50,22 @@ const PICTURES = {
       ctx.stroke();
     }
   }],
+  // For the middle of a wall: a curve with an arrow to both sides.
+  bend: [40, (ctx) => {
+    ring(ctx, 54, 10);
+    ctx.lineWidth = 7;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.arc(64, 92, 38, Math.PI * 1.2, Math.PI * 1.8);
+    for (const [tip, dir] of [[26, 1], [98, -1]]) {
+      ctx.moveTo(64, tip + dir * 18);
+      ctx.lineTo(64, tip);
+      ctx.moveTo(54, tip + dir * 10);
+      ctx.lineTo(64, tip);
+      ctx.lineTo(74, tip + dir * 10);
+    }
+    ctx.stroke();
+  }],
 };
 
 export function createMarkers(scene, camera, canvas) {
@@ -120,7 +136,7 @@ export function createMarkers(scene, camera, canvas) {
     let nearest = null;
     let distance = event.pointerType === 'touch' ? 30 : 22;
     for (const dot of shown.dots) {
-      if (dot.kind !== 'handle') continue;
+      if (!dot.name) continue;
       const p = onScreen(dot.at);
       const d = Math.hypot(event.clientX - p.x, event.clientY - p.y);
       if (p.visible && d < distance) [nearest, distance] = [dot.name, d];

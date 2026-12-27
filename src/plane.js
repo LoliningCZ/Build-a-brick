@@ -15,13 +15,6 @@ export const towards = (a, b) => {
 export const SAME = 0.01;
 export const samePlace = (a, b) => distance(a, b) < SAME;
 
-/** Where on a wall a place is: along is the distance from its a end, off the distance to its middle line. */
-export function placeOn(wall, point) {
-  const direction = towards(wall.a, wall.b);
-  const from = subtract(point, wall.a);
-  return { along: dot(from, direction), off: cross(direction, from) };
-}
-
 export function insidePolygon(points, [x, z]) {
   let inside = false;
   points.forEach(([ax, az], i) => {

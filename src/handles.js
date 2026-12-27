@@ -43,14 +43,14 @@ export function createHandles(scene, camera, canvas) {
   /** Shows the dots on an opening, or hides them when opening is null. */
   function show(opening, wall) {
     shown = opening;
-    if (opening) standOn(frame, wall);
+    if (opening) standOn(frame, wall, opening.x + opening.width / 2);
     for (const { edges, sprite } of dots) {
       // A door stands on the ground, so it has no lower dots.
       sprite.visible = Boolean(opening) && !(edges.bottom && opening.type === 'door');
       if (!sprite.visible) continue;
       const x = edges.left ? 0 : edges.right ? 1 : 0.5;
       const y = edges.bottom ? 0 : edges.top ? 1 : 0.5;
-      sprite.position.set(opening.x + opening.width * x - wall.length / 2, opening.y + opening.height * y, 0);
+      sprite.position.set(opening.width * (x - 0.5), opening.y + opening.height * y, 0);
       depth = wall.thickness / 2 + 0.05;
     }
     update();

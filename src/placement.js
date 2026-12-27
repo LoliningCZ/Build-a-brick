@@ -1,11 +1,12 @@
 // Mouse and touch. A tap opens or closes a door or window; holding it selects it, and a selected one
 // can be moved, or scaled by its dots. Holding a wall selects that, with its settings and a handle at
-// each end. Also places new doors and windows, and draws new walls.
+// each end, and one in the middle that bends it. Also places new doors and windows, and draws new walls.
+import { MOST_BEND, bendFor, directionAt, placeAt, placeOn } from './curve.js';
 import { touchesOn } from './joints.js';
 import { createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
-import { add, distance, placeOn, samePlace, towards } from './plane.js';
-import { reshape } from './reshape.js';
+import { aside, distance, dot, samePlace, subtract, towards } from './plane.js';
+import { bendWall, mostBend, reshape } from './reshape.js';
 import { findRooms } from './rooms.js';
 import { orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
 
@@ -14,6 +15,8 @@ const HOLD_TIME = 380;
 /** How close the pointer must be to a wall for a new one to hold on to it, in pixels and in metres. */
 const REACH = { pixels: 26, least: 0.3, most: 0.9 };
 const HANDLE_HEIGHT = 0.12;
+/** A wall that is almost straight, a quarter or half a circle becomes exactly that: [angle, how close]. */
+const CATCHES = [[0, 0.16], [Math.PI / 2, 0.12], [Math.PI, 0.2]];
 const GREENERY = ['vines', 'mossy'];
 
 export function createPlacement({ canvas, model, commands, view, onUpdate }) {
@@ -21,7 +24,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     placing: null, preview: null, selectedId: null, selectedWallId: null, dragging: null,
     // While drawing: where the wall would start, and the wall itself.
     start: null, drawing: null,
-    // While reshaping: the corner that moves.
+    // While reshaping: the corner that moves, or the wall that bends.
     corner: null,
   };
   let pressed = null;
@@ -32,7 +35,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   /** A wall that is being reshaped leaves its greenery out until you let go, so that it follows the pointer smoothly. */
   function lighter(wall) {
     const before = findWall(model, wall.id);
-    if (samePlace(wall.a, before.a) && samePlace(wall.b, before.b)) return wall;
+    if (samePlace(wall.a, before.a) && samePlace(wall.b, before.b) && wall.bend === before.bend) return wall;
     return GREENERY.includes(wall.finish.special) ? { ...wall, finish: { ...wall.finish, special: 'none' } } : wall;
   }
 
@@ -54,9 +57,11 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   const angleNote = (wall, end) => {
     const other = model.walls.find((w) => w.id !== wall.id && [w.a, w.b].some((p) => samePlace(p, end)));
     if (!other) return '';
-    const [d, e] = [towards(wall.a, wall.b), towards(other.a, other.b)];
-    return Math.abs(d[0] * e[0] + d[1] * e[1]) < 0.002 ? 'square corner' : '';
+    const [d, e] = [wall, other].map((w) => directionAt(w, placeOn(w, end).along));
+    return Math.abs(dot(d, e)) < 0.002 ? 'square corner' : '';
   };
+
+  const curveNote = (bend) => ({ [Math.PI / 2]: 'quarter circle', [Math.PI]: 'half circle' })[Math.abs(bend)] ?? '';
 
   /** Dots, dashed lines and the length that belong to what you are doing. */
   function signs(walls) {
@@ -78,11 +83,15 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     if (start) return { dots: [{ at: up(start.point, start.joined ? 3.05 : 0.05), kind: start.joined ? 'held' : 'dot' }] };
     const wall = walls.find((w) => w.id === state.selectedWallId);
     if (!wall) return {};
+    const middle = placeAt(wall, wall.length / 2);
     const kindAt = (place) => (corner?.plan?.joined && samePlace(place, corner.to) ? 'held' : 'handle');
     return {
-      dots: ['a', 'b'].map((end) => ({ at: up(wall[end], wall.height + HANDLE_HEIGHT), kind: kindAt(wall[end]), name: end })),
+      dots: [
+        ...['a', 'b'].map((end) => ({ at: up(wall[end], wall.height + HANDLE_HEIGHT), kind: kindAt(wall[end]), name: end })),
+        { at: up(middle, wall.height + HANDLE_HEIGHT), kind: 'bend', name: 'middle' },
+      ],
       lines: (corner?.plan?.guides ?? []).map((p) => [up(corner.to, 0.08), up(p, 0.08)]),
-      label: { at: [(wall.a[0] + wall.b[0]) / 2, wall.height + 0.25, (wall.a[1] + wall.b[1]) / 2], text: metres(wall.length) },
+      label: { at: up(middle, wall.height + 0.4), text: metres(wall.length), note: curveNote(wall.bend) },
     };
   }
 
@@ -148,7 +157,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   function groundPlace(event, walls, height = 0) {
     // Pointing at a wall means the foot of that wall, not the grass far behind it.
     const onWall = height ? null : view.wallUnder(event, walls);
-    const place = onWall ? add(onWall.wall.a, towards(onWall.wall.a, onWall.wall.b), onWall.x) : view.placeUnder(event, height);
+    const place = onWall ? placeAt(onWall.wall, onWall.x) : view.placeUnder(event, height);
     return place && { place, reach: Math.min(REACH.most, Math.max(REACH.least, view.metresFor(REACH.pixels, place))) };
   }
 
@@ -198,17 +207,38 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     refresh();
   }
 
-  function startReshaping(end) {
+  function startReshaping(name) {
     const wall = findWall(model, state.selectedWallId);
-    state.corner = { from: wall[end], to: wall[end], height: wall.height + HANDLE_HEIGHT, walls: model.walls, plan: null, problem: null };
+    state.corner = name === 'middle' ? { bending: wall, bend: wall.bend, height: wall.height + HANDLE_HEIGHT, walls: model.walls, problem: null } : { from: wall[name], to: wall[name], height: wall.height + HANDLE_HEIGHT, walls: model.walls, plan: null, problem: null };
     view.controls.enabled = false;
     canvas.style.cursor = 'grabbing';
+  }
+
+  /** Bends the wall so its middle follows the pointer, as far as its doors and windows allow. */
+  function bendTo(place) {
+    const { corner } = state;
+    const wall = corner.bending;
+    const bulge = dot(subtract(place, wall.a), aside(towards(wall.a, wall.b)));
+    const most = mostBend(wall);
+    let bend = Math.max(-MOST_BEND, Math.min(MOST_BEND, bendFor(wall, bulge)));
+    const [caught] = CATCHES.find(([angle, close]) => Math.abs(Math.abs(bend) - angle) < close) ?? [];
+    if (caught !== undefined) bend = caught && Math.sign(bend) * caught;
+    const tooFar = Math.abs(bend) > most;
+    if (tooFar) bend = Math.sign(bend) * most * 0.999;
+    const { walls, problem } = bendWall(model.walls, wall.id, bend);
+    corner.problem = problem ?? (tooFar ? 'bend' : null);
+    if (!problem) Object.assign(corner, { walls, bend });
+    refreshSoon();
   }
 
   function dragCorner(event) {
     const { corner } = state;
     const spot = groundPlace(event, model.walls, corner.height);
     if (!spot) return;
+    if (corner.bending) {
+      bendTo(spot.place);
+      return;
+    }
     const plan = planCorner(model.walls, corner.from, spot.place, spot.reach);
     const { walls, problem } = reshape(model.walls, corner.from, plan.point);
     corner.problem = problem;
@@ -345,7 +375,8 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       refresh();
       return;
     }
-    if (corner && !samePlace(corner.from, corner.to)) commands.moveCorner(corner.from, corner.to);
+    if (corner?.bending) commands.bendWall(corner.bending.id, corner.bend);
+    else if (corner && !samePlace(corner.from, corner.to)) commands.moveCorner(corner.from, corner.to);
     if (dragging?.target) {
       const { id, edges, target } = dragging;
       if (edges) commands.resizeOpening(id, edges, target.x, target.y);

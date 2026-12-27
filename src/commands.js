@@ -2,7 +2,7 @@
 import { touchesOn } from './joints.js';
 import { applyFinish, createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
-import { reshape } from './reshape.js';
+import { bendWall, reshape } from './reshape.js';
 import { faceOutwards } from './rooms.js';
 
 export function createCommands(model, onChange) {
@@ -81,6 +81,13 @@ export function createCommands(model, onChange) {
     /** Moves a corner, with all walls that meet there. Does nothing when they would not fit. */
     moveCorner: (from, to) => change(() => {
       const { walls, problem } = reshape(model.walls, from, to);
+      if (problem) return;
+      model.walls = walls;
+      faceOutwards(model.walls);
+    }),
+    /** Bends a wall into part of a circle, or makes it straight with 0. Does nothing when it would not fit. */
+    bendWall: (id, bend) => change(() => {
+      const { walls, problem } = bendWall(model.walls, id, bend);
       if (problem) return;
       model.walls = walls;
       faceOutwards(model.walls);
