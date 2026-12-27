@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Builder</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Building site"></canvas>
+
+    <nav id="panel" aria-label="Tools">
+      <button id="add" class="tool" aria-label="Add" aria-expanded="false" aria-controls="add-menu" title="Add">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+      <hr />
+      <button id="undo" class="tool small" aria-label="Undo" title="Undo (Ctrl+Z)">
+        <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2" transform="translate(0 -2.5)" /></svg>
+      </button>
+      <button id="redo" class="tool small" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+        <svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a5 5 0 0 0 0 10h2" transform="translate(0 -2.5)" /></svg>
+      </button>
+      <button id="remove" class="tool small" aria-label="Remove selected" title="Remove selected (Delete)">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
+      </button>
+      <hr />
+      <button id="home" class="tool small" aria-label="Back to the building" title="Back to the building (Home)">
+        <svg viewBox="0 0 24 24"><path d="m4 11 8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" /></svg>
+      </button>
+    </nav>
+
+    <div id="add-menu" hidden>
+      <button class="choice" data-type="door">
+        <svg viewBox="0 0 48 48"><path d="M13 43V7h22v36M8 43h32M20 7v36M28 7v36" /><circle cx="31.5" cy="26" r="1.4" /></svg>
+        Door
+      </button>
+      <button class="choice" data-type="window">
+        <svg viewBox="0 0 48 48"><path d="M10 9h28v28H10zM24 9v28M10 23h28M6 41h36" /></svg>
+        Window
+      </button>
+    </div>
+
+    <aside id="wall-panel" aria-label="Wall settings" hidden></aside>
+
+    <p id="hint" role="status"></p>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
