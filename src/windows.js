@@ -1,5 +1,6 @@
 // A timber window that suits any width and height. It keeps its panes about the same size and adds
 // more of them, then more casements, posts between them, and fixed lights on top as it grows.
+// In a curved wall it is made of flat panes at slight angles, and the frame around them bends.
 // Built around x = 0, with its lower edge at y = 0.
 import * as THREE from 'three';
 import { createBoxes } from './boxes.js';
@@ -8,6 +9,8 @@ import { addFromHinge, createLeaf, divide } from './leaf.js';
 const FRAME = 0.08;
 const POST = 0.07;
 const SASH = 0.045;
+/** How far the curve may lie away from the middle of a flat pane. */
+const PANE_DIP = 0.03;
 const BAR = 0.012;
 const FRAME_TINT = '#5d3b22';
 const SASH_TINT = '#7a5233';
@@ -37,7 +40,8 @@ function buildPanel(side, width, height, materials) {
   return [new THREE.Mesh(boxes.build(), materials.wood), glass];
 }
 
-export function buildWindow({ width, height }, thickness, materials) {
+/** radius is how tight the wall curves. The result has its flat parts marked with their place, as userData.pane = { x, width }. */
+export function buildWindow({ width, height }, thickness, materials, radius = Infinity) {
   const w = width / 2;
   const d = thickness / 2 + 0.035;
   const boxes = createBoxes();
@@ -61,24 +65,28 @@ export function buildWindow({ width, height }, thickness, materials) {
   }
 
   // Wide windows are split into bays with a post between them.
-  const bays = Math.ceil((innerWidth + POST) / 1.75);
+  const curved = Number.isFinite(radius);
+  const bays = Math.ceil((innerWidth + POST) / (curved ? Math.min(0.8, Math.sqrt(8 * PANE_DIP * Math.abs(radius))) : 1.75));
   const bayWidth = (innerWidth - POST * (bays - 1)) / bays;
   for (let i = 0; i < bays; i++) {
     const left = x0 + i * (bayWidth + POST);
     if (i > 0) boxes.add([left - POST, y0, -0.08], [left, y0 + innerHeight, 0.08], { tint: FRAME_TINT, offset: 6 + i });
 
     const gap = 0.006;
-    const pair = bayWidth > 0.72;
+    const pair = !curved && bayWidth > 0.72;
+    const pane = { x: left + bayWidth / 2, width: bayWidth };
     const leafWidth = (pair ? bayWidth / 2 : bayWidth) - gap * 1.5;
     for (const side of pair ? [1, -1] : [1]) {
       const leaf = createLeaf(side > 0 ? left + gap : left + bayWidth - gap, y0 + gap, 0.03, side);
       leaf.add(...buildPanel(side, leafWidth, openHeight - gap * 2, materials));
+      leaf.userData.pane = pane;
       group.add(leaf);
     }
     if (topLight) {
       const fixed = new THREE.Group();
       fixed.position.set(left, y0 + openHeight + POST, 0.03);
       fixed.add(...buildPanel(1, bayWidth, topLight, materials));
+      fixed.userData.pane = pane;
       group.add(fixed);
     }
   }

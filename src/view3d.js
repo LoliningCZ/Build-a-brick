@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createBuilding } from './building.js';
 import { createCamera } from './camera.js';
-import { dipOf, placeAt, stepsAlong } from './curve.js';
+import { curvesWindows, dipOf, placeAt, placeOn, stepsAlong } from './curve.js';
 import { openingAt } from './openings.js';
 import { createField } from './field.js';
 import { createMarkers } from './markers.js';
@@ -58,21 +58,48 @@ export function createView(canvas, biome) {
   wallOutline.frustumCulled = false;
   scene.add(outlineFrame, wallOutline);
 
-  /** Lines along all edges of a wall, a little outside it. */
-  function outlineWall(wall) {
-    const out = wall.thickness / 2 + 0.15;
-    const steps = stepsAlong(wall, -0.18, wall.length + 0.18);
+  /** Lines along all edges of a wall, or of a part of it, a little outside it. */
+  function outlineWall(wall, { from = -0.18, to = wall.length + 0.18, bottom = -0.04, top = wall.height + 0.08, out = wall.thickness / 2 + 0.15 } = {}) {
+    const steps = stepsAlong(wall, from, to);
     const lines = [];
     for (const off of [-out, out]) {
       const places = steps.map((s) => placeAt(wall, s, off));
-      for (const y of [-0.04, wall.height + 0.08]) {
+      for (const y of [bottom, top]) {
         for (let i = 1; i < places.length; i++) lines.push([places[i - 1], y], [places[i], y]);
       }
-      for (const place of [places[0], places.at(-1)]) lines.push([place, -0.04], [place, wall.height + 0.08]);
+      for (const place of [places[0], places.at(-1)]) lines.push([place, bottom], [place, top]);
     }
-    for (const s of [steps[0], steps.at(-1)]) for (const y of [-0.04, wall.height + 0.08]) for (const off of [-out, out]) lines.push([placeAt(wall, s, off), y]);
+    for (const s of [steps[0], steps.at(-1)]) for (const y of [bottom, top]) for (const off of [-out, out]) lines.push([placeAt(wall, s, off), y]);
     wallOutline.geometry.dispose();
     wallOutline.geometry = new THREE.BufferGeometry().setFromPoints(lines.map(([[x, z], y]) => new THREE.Vector3(x, y, z)));
+  }
+
+  // The part of a wall that a cut takes away, in red.
+  const taken = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#d8331a', transparent: true, opacity: 0.5, depthWrite: false }));
+  taken.frustumCulled = false;
+  scene.add(taken);
+  /** parts are { from, to, bottom, top } on the wall. */
+  function showTaken(wall, parts) {
+    const points = [];
+    const out = wall.thickness / 2 + 0.13;
+    const quad = (a, b, c, d) => points.push(a, b, c, a, c, d);
+    for (const { from, to, bottom, top } of parts) {
+      const steps = stepsAlong(wall, from, to);
+      const at = (s, y, side) => {
+        const [x, z] = placeAt(wall, s, side * out);
+        return new THREE.Vector3(x, y, z);
+      };
+      for (let i = 1; i < steps.length; i++) {
+        const [s, t] = [steps[i - 1], steps[i]];
+        quad(at(s, bottom, 1), at(t, bottom, 1), at(t, top, 1), at(s, top, 1));
+        quad(at(t, bottom, -1), at(s, bottom, -1), at(s, top, -1), at(t, top, -1));
+        quad(at(s, top, 1), at(t, top, 1), at(t, top, -1), at(s, top, -1));
+      }
+      quad(at(from, bottom, -1), at(from, bottom, 1), at(from, top, 1), at(from, top, -1));
+      quad(at(to, bottom, 1), at(to, bottom, -1), at(to, top, -1), at(to, top, 1));
+    }
+    taken.geometry.dispose();
+    taken.geometry = new THREE.BufferGeometry().setFromPoints(points);
   }
 
   const floorOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#fff3b8', depthTest: false, transparent: true }));
@@ -88,30 +115,36 @@ export function createView(canvas, biome) {
   /**
    * Shows the building. marked is { wall, opening }, { wall } or { floor } to outline, scalable adds the dots to a
    * door or window, draft is the wall being drawn as { wall, wrong }, signs are for the markers,
-   * and moving is true while walls are being reshaped.
+   * moving is true while walls are being reshaped, and cut is what will be taken out of a wall, as { wall, parts }.
    */
-  function show(walls, floors, { marked = null, scalable = false, draft = null, signs = {}, moving = false } = {}) {
-    const { rooms, changed } = building.show(walls, floors, moving);
+  function show({ walls, gaps, floors }, { marked = null, scalable = false, draft = null, signs = {}, moving = false, cut = null } = {}) {
+    const { rooms, changed } = building.show(walls, gaps, floors, moving);
     if (changed) {
       building.swing(easedOpenness);
       const places = walls.flatMap((w) => stepsAlong(w).map((s) => placeAt(w, s)));
       const middle = [0, 1].map((k) => (places.length ? (Math.min(...places.map((p) => p[k])) + Math.max(...places.map((p) => p[k]))) / 2 : 0));
       const radius = Math.max(0, ...places.map((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1])));
       const site = { x: middle[0], z: middle[1], radius };
-      field.setBuilding(walls, rooms, site);
+      field.setBuilding(walls, gaps, rooms, site);
       rig.setHome(site);
     }
     building.showDraft(draft?.wall, walls, draft?.wrong);
 
     const opening = marked?.opening;
     handles.show(scalable && opening ? opening : null, marked?.wall);
-    outline.visible = Boolean(opening);
-    wallOutline.visible = Boolean(marked?.wall) && !opening;
+    const curved = opening?.type === 'window' && curvesWindows(marked.wall);
+    outline.visible = Boolean(opening) && !curved;
+    wallOutline.visible = Boolean(marked?.wall) && !outline.visible;
+    taken.visible = Boolean(cut);
+    if (cut) showTaken(cut.wall, cut.parts);
     const room = rooms.find(({ id }) => id === marked?.floor);
     floorOutline.visible = Boolean(room);
     if (room) outlineFloor(room.outline);
-    if (wallOutline.visible) outlineWall(marked.wall);
-    if (opening) {
+    if (curved) {
+      const { x, y, width, height } = opening;
+      outlineWall(marked.wall, { from: x - 0.13, to: x + width + 0.13, bottom: y - 0.09, top: y + height + 0.11, out: marked.wall.thickness / 2 + 0.12 });
+    } else if (wallOutline.visible) outlineWall(marked.wall);
+    if (outline.visible) {
       const { wall } = marked;
       standOn(outlineFrame, wall, opening.x + opening.width / 2, dipOf(wall, opening.width));
       outline.scale.set(opening.width + 0.26, opening.height + 0.2, wall.thickness + 0.24);
@@ -206,6 +239,9 @@ export function createView(canvas, biome) {
     return opening ? { wall: point.wall, opening } : null;
   }
 
+  /** The side of a wall that you look at: 1 for its outside, -1 for its inside. */
+  const sideOf = (wall) => (placeOn(wall, [camera.position.x, camera.position.z]).off < 0 ? -1 : 1);
+
   /** How many metres a number of pixels is, at a place on the ground. */
   const metresFor = (pixels, [x, z]) => {
     const far = Math.hypot(camera.position.x - x, camera.position.y, camera.position.z - z);
@@ -214,8 +250,7 @@ export function createView(canvas, biome) {
 
   /** While you draw, one finger or the left button no longer turns the view. */
   function setDrawing(drawing) {
-    controls.mouseButtons.LEFT = drawing ? null : THREE.MOUSE.ROTATE;
-    controls.touches.ONE = drawing ? null : THREE.TOUCH.ROTATE;
+    controls.enableRotate = !drawing;
   }
 
   function resize() {
@@ -246,6 +281,6 @@ export function createView(canvas, biome) {
 
   return {
     camera, controls, field, frame, goHome: rig.goHome, handles, markers, metresFor, openingUnder, placeUnder,
-    planePoint, renderer, setDrawing, show, toggleOpen, wallUnder,
+    planePoint, renderer, setDrawing, show, sideOf, toggleOpen, wallUnder,
   };
 }

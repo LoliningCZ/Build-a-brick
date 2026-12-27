@@ -1,19 +1,23 @@
 // Mouse and touch. A tap opens or closes a door or window; holding it selects it, and a selected one
-// can be moved, or scaled by its dots. Holding a wall selects that, with its settings and a handle at
-// each end, and one in the middle that bends it. Holding a floor opens its settings. Also places new doors
-// and windows, and draws new walls.
+// can be moved, or scaled by its dots. Holding the grass, a wall or a floor and then dragging draws a wall
+// from there; letting go right away selects the wall or floor, with its settings. A selected wall has a
+// handle at each end and one in the middle that bends it, and a piece can be cut out of it.
+// Also places new doors and windows.
 import { MOST_BEND, bendFor, directionAt, placeAt, placeOn } from './curve.js';
 import { findFloor, floorAt } from './floor-plan.js';
+import { SMALLEST_CUT, fillGaps, findOpenRooms, followGaps, planCut } from './gaps.js';
+import { createHoldRing } from './hold-ring.js';
 import { touchesOn } from './joints.js';
 import { createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
 import { middleOf } from './outline.js';
 import { aside, distance, dot, samePlace, subtract, towards } from './plane.js';
 import { bendWall, mostBend, reshape } from './reshape.js';
-import { findRooms, roomSize } from './rooms.js';
-import { orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
+import { roomSize } from './rooms.js';
+import { BUILD_REACH, orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
 
-const CLICK_DISTANCE = 6;
+/** How far the pointer may move in a tap or while holding, in pixels. A finger is less steady. */
+const SLACK = { pixels: 6, finger: 11 };
 const HOLD_TIME = 380;
 /** How close the pointer must be to a wall for a new one to hold on to it, in pixels and in metres. */
 const REACH = { pixels: 26, finger: 38, least: 0.3, most: 0.9 };
@@ -25,13 +29,16 @@ const GREENERY = ['vines', 'mossy'];
 export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   const state = {
     placing: null, preview: null, selectedId: null, selectedWallId: null, selectedFloorId: null, dragging: null,
-    // While drawing: where the wall would start, and the wall itself.
-    start: null, drawing: null,
+    // While drawing: where the wall would start, what is held there ({ wallId } or { floorId }), and the wall itself.
+    start: null, held: null, drawing: null,
     // While reshaping: the corner that moves, or the wall that bends.
     corner: null,
+    // While cutting: { wallId, from, to } along that wall, and what the last cut left.
+    cut: null, pieces: null,
   };
   let pressed = null;
   let redraw = 0;
+  const ring = createHoldRing(HOLD_TIME);
 
   const findOpening = (id) => wallOfOpening(model, id)?.openings.find((o) => o.id === id);
 
@@ -56,6 +63,19 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     return model.walls;
   }
 
+  /** The sides of a cut, from both ends of the wall. */
+  const cutPlan = () => planCut(findWall(model, state.cut.wallId), state.cut.from, state.cut.to);
+  /** The parts of a wall that go, including all of a door or window that is only partly cut. */
+  function takenParts(wall) {
+    const { from, to, openings } = cutPlan();
+    const parts = [{ from, to, bottom: 0.01, top: wall.height + 0.03 }];
+    for (const { x, y, width, height } of openings) {
+      if (x < from) parts.push({ from: x, to: from, bottom: y, top: y + height });
+      if (x + width > to) parts.push({ from: to, to: x + width, bottom: y, top: y + height });
+    }
+    return parts;
+  }
+
   const metres = (length) => `${length.toFixed(1)} m`;
   const angleNote = (wall, end) => {
     const other = model.walls.find((w) => w.id !== wall.id && [w.a, w.b].some((p) => samePlace(p, end)));
@@ -68,7 +88,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
 
   /** Dots, dashed lines and the length that belong to what you are doing. */
   function signs(walls) {
-    const { drawing, start, corner } = state;
+    const { drawing, start, corner, cut } = state;
     const up = ([x, z], y) => [x, y, z];
     if (drawing) {
       const { from, to, wall } = drawing;
@@ -91,6 +111,16 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     }
     const wall = walls.find((w) => w.id === state.selectedWallId);
     if (!wall) return {};
+    if (cut) {
+      const { from, to } = cutPlan();
+      const off = view.sideOf(wall) * (wall.thickness / 2 + 0.14);
+      const sides = [['from', cut.from], ['to', cut.to]].map(([name, along]) => [name, placeAt(wall, along, off)]);
+      return {
+        dots: sides.map(([name, place]) => ({ at: up(place, wall.height * 0.45), kind: 'slide', name })),
+        lines: sides.map(([, place]) => [up(place, 0.02), up(place, wall.height + 0.06)]),
+        label: { at: up(placeAt(wall, (cut.from + cut.to) / 2), wall.height + 0.3), text: `${metres(to - from)} gap`, tools: 'cut' },
+      };
+    }
     const middle = placeAt(wall, wall.length / 2);
     const kindAt = (place) => (corner?.plan?.joined && samePlace(place, corner.to) ? 'held' : 'handle');
     return {
@@ -99,7 +129,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
         { at: up(middle, wall.height + HANDLE_HEIGHT), kind: 'bend', name: 'middle' },
       ],
       lines: (corner?.plan?.guides ?? []).map((p) => [up(corner.to, 0.08), up(p, 0.08)]),
-      label: { at: up(middle, wall.height + 0.4), text: metres(wall.length), note: curveNote(wall.bend) },
+      label: { at: up(middle, wall.height + 0.4), text: metres(wall.length), note: curveNote(wall.bend), tools: corner ? null : 'wall' },
     };
   }
 
@@ -109,12 +139,16 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     if (!findOpening(state.selectedId)) state.selectedId = null;
     if (!findWall(model, state.selectedWallId)) state.selectedWallId = null;
     if (!findFloor(model, state.selectedFloorId)) state.selectedFloorId = null;
+    if (state.cut && !(findWall(model, state.selectedWallId)?.length >= state.cut.to)) state.cut = null;
     const walls = visibleWalls();
     const markedId = state.placing ? 'preview' : state.selectedId;
     const holder = walls.find((w) => w.openings.some((o) => o.id === markedId));
-    const wall = walls.find((w) => w.id === state.selectedWallId);
-    view.show(walls, model.floors, {
-      marked: holder ? { wall: holder, opening: holder.openings.find((o) => o.id === markedId) } : wall ? { wall } : state.selectedFloorId ? { floor: state.selectedFloorId } : null,
+    const wall = walls.find((w) => w.id === (state.selectedWallId ?? (state.drawing ? null : state.held?.wallId)));
+    const floor = state.selectedFloorId ?? (state.drawing ? null : state.held?.floorId);
+    const gaps = state.corner ? followGaps(model.gaps, model.walls, walls) : model.gaps;
+    view.show({ walls, gaps, floors: model.floors }, {
+      marked: holder ? { wall: holder, opening: holder.openings.find((o) => o.id === markedId) } : wall ? { wall } : floor ? { floor } : null,
+      cut: state.cut && { wall, parts: takenParts(wall) },
       moving: Boolean(state.corner),
       scalable: !state.placing,
       draft: state.drawing && { wall: state.drawing.wall, wrong: Boolean(state.drawing.problem) },
@@ -129,8 +163,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   }
 
   function select(change = {}) {
-    Object.assign(state, { placing: null, preview: null, selectedId: null, selectedWallId: null, selectedFloorId: null, start: null, drawing: null }, change);
-    view.setDrawing(state.placing === 'wall');
+    Object.assign(state, { placing: null, preview: null, selectedId: null, selectedWallId: null, selectedFloorId: null, start: null, held: null, drawing: null, cut: null, pieces: null }, change);
   }
 
   function startPlacing(type) {
@@ -140,11 +173,11 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
 
   function release() {
     clearTimeout(pressed?.holdTimer);
+    ring.hide();
     pressed = null;
-    state.dragging = null;
-    state.corner = null;
-    state.drawing = null;
+    Object.assign(state, { dragging: null, corner: null, start: null, held: null, drawing: null });
     view.controls.enabled = true;
+    view.setDrawing(false);
   }
 
   function cancel() {
@@ -171,10 +204,13 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     return place && { place, reach: Math.min(REACH.most, Math.max(REACH.least, view.metresFor(event.pointerType === 'touch' ? REACH.finger : REACH.pixels, place))) };
   }
 
-  function updateStart(event) {
+  /** Gets ready to draw a wall from the place that is held. */
+  function startDrawing(event, held) {
     const spot = groundPlace(event, model.walls);
-    state.start = spot && planStart(model.walls, spot.place, spot.reach);
-    refreshSoon();
+    if (!spot) return;
+    select({ start: planStart(model.walls, spot.place, spot.reach), held });
+    view.setDrawing(true);
+    refresh();
   }
 
   function draw(event) {
@@ -195,7 +231,8 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       const like = findWall(model, from.joined ?? to.joined);
       const wall = createWall(null, a, b, like?.finish, like?.height);
       const problem = wallProblem(model.walls, a, b);
-      const closes = !problem && to.joined && findRooms([...model.walls, wall]).length > findRooms(model.walls).length;
+      const closes = !problem && to.joined
+        && findOpenRooms([...model.walls, { ...wall, id: 0 }], fillGaps(model.gaps, wall, () => -1)).length > findOpenRooms(model.walls, model.gaps).length;
       state.drawing = { from, to, like, wall, problem, closes };
     }
     refreshSoon();
@@ -220,6 +257,72 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   function startReshaping(name) {
     const wall = findWall(model, state.selectedWallId);
     state.corner = name === 'middle' ? { bending: wall, bend: wall.bend, height: wall.height + HANDLE_HEIGHT, walls: model.walls, problem: null } : { from: wall[name], to: wall[name], height: wall.height + HANDLE_HEIGHT, walls: model.walls, plan: null, problem: null };
+    view.controls.enabled = false;
+    canvas.style.cursor = 'grabbing';
+  }
+
+  function startCut() {
+    const wall = findWall(model, state.selectedWallId);
+    if (!wall) return;
+    const wide = Math.min(2, wall.length * 0.4);
+    select({ selectedWallId: wall.id, cut: { wallId: wall.id, from: (wall.length - wide) / 2, to: (wall.length + wide) / 2 } });
+    refresh();
+    // The markers are always on the side of the wall that you see.
+    let side = view.sideOf(wall);
+    const { cut } = state;
+    const watch = () => {
+      if (state.cut !== cut) return;
+      if (view.sideOf(wall) !== side) {
+        side = -side;
+        refresh();
+      }
+      requestAnimationFrame(watch);
+    };
+    watch();
+  }
+
+  /** Goes back to the selected wall. */
+  function stopCut() {
+    release();
+    state.cut = null;
+    refresh();
+  }
+
+  function finishCut() {
+    if (!state.cut) return;
+    const { wallId, from, to } = state.cut;
+    release();
+    select();
+    state.pieces = commands.cutWall(wallId, from, to);
+    refresh();
+  }
+
+  /** Slides a marker of the cut, or both when you drag the red part between them. */
+  function slideCut(event) {
+    const { cut } = state;
+    const wall = findWall(model, cut.wallId);
+    const point = view.planePoint(event, wall);
+    if (!point) return;
+    const { name, grab, wide } = pressed.sliding;
+    const x = point.x - grab;
+    if (name === 'from') cut.from = Math.max(0, Math.min(cut.to - SMALLEST_CUT, x));
+    else if (name === 'to') cut.to = Math.min(wall.length, Math.max(cut.from + SMALLEST_CUT, x));
+    else {
+      cut.from = Math.max(0, Math.min(wall.length - wide, x));
+      cut.to = cut.from + wide;
+    }
+    refreshSoon();
+  }
+
+  /** What a press does while cutting. Everything else waits until the cut is done. */
+  function pressWhileCutting(event) {
+    const { cut } = state;
+    const wall = findWall(model, cut.wallId);
+    const point = view.planePoint(event, wall);
+    const under = view.wallUnder(event, model.walls);
+    const name = view.markers.at(event) ?? (under?.wall === wall && under.x > cut.from && under.x < cut.to ? 'both' : null);
+    if (!name || !point) return;
+    pressed.sliding = { name, grab: point.x - (name === 'to' ? cut.to : cut.from), wide: cut.to - cut.from };
     view.controls.enabled = false;
     canvas.style.cursor = 'grabbing';
   }
@@ -262,9 +365,13 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     return place && floorAt(model.floors, place);
   };
 
+  /** Whether a floor lies in a room with a gap. Only such a floor can be taken away. */
+  const hasGap = (floorId) => Boolean(findFloor(model, floorId)?.wallIds.some((id) => model.gaps.some((gap) => gap.id === id)));
+
   /** Runs an action when the current press stays in place long enough. */
   function hold(action) {
     const press = pressed;
+    ring.show(press.x, press.y);
     press.holdTimer = setTimeout(() => {
       if (press.moved || pressed !== press) return;
       press.held = true;
@@ -293,19 +400,19 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     if (!event.isPrimary) {
       // A second finger means zooming, not holding or drawing.
       clearTimeout(pressed?.holdTimer);
+      ring.hide();
       if (pressed) pressed.moved = true;
-      if (state.placing === 'wall') {
-        pressed = null;
-        state.start = null;
-        state.drawing = null;
+      if (state.start) {
+        release();
         refresh();
       }
       return;
     }
     if (event.button !== 0) return;
     pressed = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false, openingId: null, held: false };
-    if (state.placing === 'wall') {
-      updateStart(event);
+    state.pieces = null;
+    if (state.cut) {
+      pressWhileCutting(event);
       return;
     }
     if (state.placing) {
@@ -328,20 +435,10 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     const under = view.openingUnder(event, model.walls);
     if (!under) {
       const point = view.wallUnder(event, model.walls);
-      if (point) {
-        hold(() => {
-          select({ selectedWallId: point.wall.id });
-          refresh();
-        });
-        return;
-      }
-      const floor = floorUnder(event);
-      if (floor) {
-        hold(() => {
-          select({ selectedFloorId: floor.id });
-          refresh();
-        });
-      }
+      const floor = point ? null : floorUnder(event);
+      const place = point || view.placeUnder(event);
+      if (!place || (!point && Math.hypot(...place) > BUILD_REACH + 1)) return;
+      hold(() => startDrawing(event, point ? { wallId: point.wall.id } : floor && { floorId: floor.id }));
       return;
     }
     const { id } = under.opening;
@@ -357,26 +454,35 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
 
   addEventListener('pointermove', (event) => {
     if (!event.isPrimary) return;
-    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > CLICK_DISTANCE) {
+    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > (event.pointerType === 'touch' ? SLACK.finger : SLACK.pixels)) {
       pressed.moved = true;
+      ring.hide();
     }
     if (state.dragging || state.corner) {
       if (pressed?.moved) (state.corner ? dragCorner : drag)(event);
       return;
     }
-    if (state.placing === 'wall' && pressed) {
-      if (pressed.moved && state.start) draw(event);
+    if (pressed?.sliding) {
+      if (pressed.moved) slideCut(event);
+      return;
+    }
+    if (state.start) {
+      if (pressed?.moved) draw(event);
       return;
     }
     // Leave the scene alone while the camera is being turned or the pointer is over the panel.
     if (event.target !== canvas || event.buttons) return;
     if (state.placing) {
-      (state.placing === 'wall' ? updateStart : updatePreview)(event);
+      updatePreview(event);
       canvas.style.cursor = 'crosshair';
       return;
     }
     if (view.markers.at(event)) {
       canvas.style.cursor = 'grab';
+      return;
+    }
+    if (state.cut) {
+      canvas.style.cursor = '';
       return;
     }
     const edges = view.handles.at(event);
@@ -387,14 +493,17 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   addEventListener('pointerup', (event) => {
     if (!pressed || event.pointerId !== pressed.id) return;
     const { moved, held, openingId } = pressed;
-    const { dragging, corner, drawing } = state;
+    const { dragging, corner, drawing, start, held: under } = state;
     release();
     canvas.style.cursor = '';
 
-    if (state.placing === 'wall') {
-      // Stay ready for the next wall.
-      state.start = null;
+    if (state.cut) {
+      refresh();
+      return;
+    }
+    if (start) {
       if (drawing && !drawing.problem) commands.addWall(drawing.wall.a, drawing.wall.b, drawing.like);
+      else if (!moved) select({ selectedWallId: under?.wallId ?? null, selectedFloorId: under?.floorId ?? null });
       refresh();
       return;
     }
@@ -426,10 +535,11 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   });
 
   function removeSelected() {
-    if (state.dragging || state.corner) return;
+    if (state.dragging || state.corner || state.cut) return;
     if (state.selectedId) commands.removeOpening(state.selectedId);
     else if (state.selectedWallId) commands.removeWall(state.selectedWallId);
+    else if (hasGap(state.selectedFloorId)) commands.removeFloor(state.selectedFloorId);
   }
 
-  return { state, refresh, startPlacing, cancel, removeSelected };
+  return { state, refresh, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
 }

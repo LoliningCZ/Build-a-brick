@@ -1,5 +1,5 @@
 // Bends a finished wall along part of a circle. Everything flat enough follows the curve: planks,
-// stones, beams and what grows on them. Doors and windows stay flat and only turn with it.
+// stones, beams and what grows on them. Doors and the panes of windows stay flat and only turn with it.
 import * as THREE from 'three';
 
 const SIZES = { position: 3, normal: 3, uv: 2, color: 3 };

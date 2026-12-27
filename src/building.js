@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { settleFloors } from './floor-plan.js';
 import { buildFloor, describeRoomFloor, visibleOutline } from './floors.js';
-import { findRooms } from './rooms.js';
+import { findOpenRooms } from './gaps.js';
 import { buildWallGroup, describeWall, standOn } from './wall-group.js';
 
 const DRAFT_ID = 0;
@@ -26,10 +26,10 @@ export function createBuilding(scene, materials) {
   }
 
   /**
-   * Shows these walls with the floors of their rooms. moving is true while walls are being reshaped: then new floors
+   * Shows these walls with the floors of their rooms. gaps are where a piece was cut out of a wall. moving is true while walls are being reshaped: then new floors
    * leave out what grows and lies on them. Returns the rooms with their floors, and whether anything changed.
    */
-  function show(list, remembered, moving = false) {
+  function show(list, gaps, remembered, moving = false) {
     let changed = false;
     for (const [id, { group }] of walls) {
       if (list.some((w) => w.id === id)) continue;
@@ -60,16 +60,21 @@ export function createBuilding(scene, materials) {
     }
     leaves = [...walls].flatMap(([wallId, entry]) => entry.leaves.map((leaf) => ({ leaf, wallId })));
 
-    const now = `${JSON.stringify(remembered)}${moving}`;
+    const now = `${JSON.stringify([remembered, gaps])}${moving}`;
     if (changed || now !== shownFloors) {
       shownFloors = now;
       changed = true;
-      const found = findRooms(list);
+      const found = findOpenRooms(list, gaps);
       // While walls move, rooms can come and go that the building does not know yet.
       let guest = -1;
       const settled = settleFloors(remembered, found, () => guest--);
       shownRooms = found.map((room, i) => ({ ...room, ...settled[i] })).sort((p, q) => q.area - p.area);
-      const thicknessOf = (id) => list.find((w) => w.id === id).thickness;
+      const thicknessOf = (id) => {
+        const gap = gaps.find((g) => g.id === id);
+        if (!gap) return list.find((w) => w.id === id).thickness;
+        // In a gap the floor reaches to where the outside of the wall was, or to the floor of the next room.
+        return shownRooms.filter(({ wallIds }) => wallIds.includes(id)).length > 1 ? 0 : -gap.thickness;
+      };
       const wanted = new Map();
       shownRooms.forEach((room, i) => {
         const description = describeRoomFloor(room, i, shownRooms, thicknessOf);

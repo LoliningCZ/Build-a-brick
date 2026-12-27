@@ -4,8 +4,10 @@
 import { add, aside, distance, dot, subtract, towards } from './plane.js';
 
 export const MOST_BEND = Math.PI;
-/** Doors and windows stay flat. This is how far the wall may curve away from them. */
+/** Doors stay flat. This is how far the wall may curve away from them. */
 const DEEPEST_DIP = 0.09;
+/** Windows follow the curve, unless it is tighter than this radius: then their panes would get too narrow. */
+const TIGHTEST_WINDOW = 0.7;
 
 export const lengthOf = (a, b, bend = 0) => distance(a, b) * (bend ? bend / 2 / Math.sin(bend / 2) : 1);
 /** The radius of the curve, below 0 when it bulges to the inside; Infinity when the wall is straight. */
@@ -15,11 +17,17 @@ export const bulgeOf = ({ a, b, bend }) => (distance(a, b) / 2) * Math.tan((bend
 /** The bend that brings the middle of the wall this far outside. */
 export const bendFor = ({ a, b }, bulge) => 4 * Math.atan((bulge * 2) / distance(a, b));
 
+/** Whether windows in this wall curve along with it. */
+export const curvesWindows = (wall) => Boolean(wall.bend) && Math.abs(radiusOf(wall)) >= TIGHTEST_WINDOW - 1e-9;
 /** The widest door or window that still fits in the curve. */
-export const widestOpening = (wall) => (wall.bend ? Math.sqrt(8 * DEEPEST_DIP * Math.abs(radiusOf(wall))) : Infinity);
-/** The most a wall between a and b can bend around an opening of this width. */
-export function mostBendAround({ a, b }, width) {
-  const share = (distance(a, b) * 4 * DEEPEST_DIP) / width ** 2;
+export function widestOpening(wall, type) {
+  if (!wall.bend || (type === 'window' && curvesWindows(wall))) return Infinity;
+  return Math.sqrt(8 * DEEPEST_DIP * Math.abs(radiusOf(wall)));
+}
+/** The most a wall between a and b can bend around a door or window. */
+export function mostBendAround({ a, b }, { type, width }) {
+  const smallest = Math.min(width ** 2 / (8 * DEEPEST_DIP), type === 'window' ? TIGHTEST_WINDOW : Infinity);
+  const share = distance(a, b) / 2 / smallest;
   return share >= 1 ? MOST_BEND : 2 * Math.asin(share);
 }
 /** How far to move a flat door or window, so it lies halfway in the curve of the wall. */

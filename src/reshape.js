@@ -68,4 +68,4 @@ export function bendWall(walls, id, bend) {
 }
 
 /** The most a wall can bend before one of its doors or windows no longer fits. */
-export const mostBend = (wall) => Math.min(...[0.1, ...wall.openings.map((o) => o.width)].map((width) => mostBendAround(wall, width)));
+export const mostBend = (wall) => Math.min(Math.PI, ...wall.openings.map((opening) => mostBendAround(wall, opening)));

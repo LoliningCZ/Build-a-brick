@@ -50,6 +50,21 @@ const PICTURES = {
       ctx.stroke();
     }
   }],
+  // For both sides of a cut: slides along the wall.
+  slide: [40, (ctx) => {
+    ring(ctx, 54, 10);
+    ctx.lineWidth = 8;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(32, 64);
+    ctx.lineTo(96, 64);
+    for (const [tip, dir] of [[32, 1], [96, -1]]) {
+      ctx.moveTo(tip + dir * 13, 50);
+      ctx.lineTo(tip, 64);
+      ctx.lineTo(tip + dir * 13, 78);
+    }
+    ctx.stroke();
+  }],
   // For the middle of a wall: a curve with an arrow to both sides.
   bend: [40, (ctx) => {
     ring(ctx, 54, 10);
@@ -71,6 +86,7 @@ const PICTURES = {
 export function createMarkers(scene, camera, canvas) {
   const materials = Object.fromEntries(Object.entries(PICTURES).map(([kind, [, draw]]) => [kind, picture(draw)]));
   const label = document.getElementById('length');
+  const words = label.querySelector('output');
   const line = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({
     color: '#fff8e8', dashSize: 0.14, gapSize: 0.1, depthTest: false, transparent: true, fog: false,
   }));
@@ -81,7 +97,8 @@ export function createMarkers(scene, camera, canvas) {
   let shown = { dots: [], lines: [], label: null };
 
   /**
-   * dots are { at, kind, name }, with a kind from PICTURES; lines are pairs of places; label is { at, text, note }.
+   * dots are { at, kind, name }, with a kind from PICTURES; lines are pairs of places; label is { at, text, note, tools },
+   * where tools says which buttons it has: 'wall', 'cut' or none.
    * All places are [x, y, z].
    */
   function show(next) {
@@ -107,7 +124,8 @@ export function createMarkers(scene, camera, canvas) {
     if (shown.label) {
       const note = document.createElement('small');
       note.textContent = shown.label.note ?? '';
-      label.replaceChildren(shown.label.text, note);
+      words.replaceChildren(shown.label.text, note);
+      label.dataset.tools = shown.label.tools ?? '';
     }
     update();
   }
@@ -128,7 +146,16 @@ export function createMarkers(scene, camera, canvas) {
     if (!shown.label) return;
     const { x, y, visible } = onScreen(shown.label.at);
     label.style.visibility = visible ? '' : 'hidden';
-    label.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${(y - 24).toFixed(1)}px)`;
+    let left = x;
+    let top = y - 24;
+    if (shown.label.tools) {
+      // Its buttons stay within reach, beside the panels.
+      const half = label.offsetWidth / 2;
+      const edge = Math.min(innerWidth, ...[...document.querySelectorAll('.settings:not([hidden])')].map((panel) => panel.offsetLeft));
+      left = Math.max(half + 100, Math.min(edge - half - 12, x));
+      top = Math.max(label.offsetHeight + 12, Math.min(innerHeight - 80, top));
+    }
+    label.style.transform = `translate(-50%, -100%) translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
   }
 
   /** The name of the handle under the pointer, or null. */

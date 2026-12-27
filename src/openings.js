@@ -21,8 +21,8 @@ function collides(a, b) {
     && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
 }
 
-/** New doors and windows are a little narrower in a wall that curves a lot. */
-const usualSize = (wall, type) => ({ ...OPENING_TYPES[type], width: Math.min(OPENING_TYPES[type].width, widestOpening(wall)) });
+/** New doors are a little narrower in a wall that curves a lot. */
+const usualSize = (wall, type) => ({ ...OPENING_TYPES[type], width: Math.min(OPENING_TYPES[type].width, widestOpening(wall, type)) });
 
 /**
  * Finds the free position closest to where the user points.
@@ -31,7 +31,7 @@ const usualSize = (wall, type) => ({ ...OPENING_TYPES[type], width: Math.min(OPE
 export function findSpot(wall, type, centreX, centreY, { ignoreId = null, size = usualSize(wall, type), touches = [] } = {}) {
   const { width, height } = size;
   const { minX, maxX, minY, maxY } = limits(wall, type, size);
-  if (width > widestOpening(wall) + EPS || width < OPENING_TYPES[type].minWidth || maxX < minX || maxY < minY || (OPENING_TYPES[type].onFloor && height > wall.height - MARGIN.top)) return null;
+  if (width > widestOpening(wall, type) + EPS || width < OPENING_TYPES[type].minWidth || maxX < minX || maxY < minY || (OPENING_TYPES[type].onFloor && height > wall.height - MARGIN.top)) return null;
 
   const wantX = centreX - width / 2;
   const wantY = centreY - height / 2;
@@ -83,10 +83,10 @@ export function resizeSpot(wall, opening, edges, x, y, touches = []) {
   const beside = others.filter((o) => o.y < top + gap - EPS && o.y + o.height > bottom - gap + EPS);
   if (edges.right) {
     const stops = beside.filter((o) => o.x >= right).map((o) => o.x - gap);
-    right = Math.max(left + minWidth, Math.min(x, wall.length - MARGIN.side, left + widestOpening(wall), ...stops));
+    right = Math.max(left + minWidth, Math.min(x, wall.length - MARGIN.side, left + widestOpening(wall, opening.type), ...stops));
   } else if (edges.left) {
     const stops = beside.filter((o) => o.x + o.width <= left).map((o) => o.x + o.width + gap);
-    left = Math.min(right - minWidth, Math.max(x, MARGIN.side, right - widestOpening(wall), ...stops));
+    left = Math.min(right - minWidth, Math.max(x, MARGIN.side, right - widestOpening(wall, opening.type), ...stops));
   }
 
   const stacked = others.filter((o) => o.x < right + gap - EPS && o.x + o.width > left - gap + EPS);

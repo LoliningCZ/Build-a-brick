@@ -31,10 +31,6 @@
     </nav>
 
     <div id="add-menu" hidden>
-      <button class="choice" data-type="wall">
-        <svg viewBox="0 0 48 48"><path d="M5 13h38v25H5zM5 21.3h38M5 29.6h38M18 13v8.3M31 13v8.3M12 21.3v8.3M25 21.3v8.3M37 21.3v8.3M18 29.6V38M31 29.6V38" /></svg>
-        Wall
-      </button>
       <button class="choice" data-type="door">
         <svg viewBox="0 0 48 48"><path d="M13 43V7h22v36M8 43h32M20 7v36M28 7v36" /><circle cx="31.5" cy="26" r="1.4" /></svg>
         Door
@@ -45,7 +41,12 @@
       </button>
     </div>
 
-    <output id="length" hidden></output>
+    <div id="length" hidden>
+      <button id="cut-stop" aria-label="Do not cut" title="Do not cut (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <output></output>
+      <button id="cut-start" aria-label="Cut a piece out of this wall" title="Cut a piece out of this wall"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.5 7.6 20 17M8.5 16.4 20 7" /></svg></button>
+      <button id="cut-done" aria-label="Take this piece out" title="Take this piece out (Enter)"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></button>
+    </div>
     <aside id="wall-panel" class="settings" aria-label="Wall settings" hidden></aside>
     <aside id="floor-panel" class="settings" aria-label="Floor settings" hidden></aside>
 

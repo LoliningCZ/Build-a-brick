@@ -1,10 +1,11 @@
 // Every change to the building goes through here, which is what makes undo and redo work.
 import { findFloor, settleFloors } from './floor-plan.js';
+import { cutWall, fillGaps, findOpenRooms, followGaps, removeWall } from './gaps.js';
 import { touchesOn } from './joints.js';
 import { applyFinish, createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
 import { bendWall, reshape } from './reshape.js';
-import { faceOutwards, findRooms } from './rooms.js';
+import { faceOutwards } from './rooms.js';
 
 export function createCommands(model, onChange) {
   const past = [];
@@ -24,6 +25,14 @@ export function createCommands(model, onChange) {
     beforeTrying = null;
   }
 
+  const newId = () => model.nextId++;
+
+  /** Puts a new list of walls in place of the old one. */
+  function setWalls(walls, gaps) {
+    Object.assign(model, { walls, gaps });
+    faceOutwards(model.walls, model.gaps);
+  }
+
   const locate = (openingId) => {
     const wall = wallOfOpening(model, openingId);
     return [wall, wall?.openings.find((o) => o.id === openingId)];
@@ -33,7 +42,10 @@ export function createCommands(model, onChange) {
     keep();
     const before = snapshot();
     const result = edit();
-    model.floors = settleFloors(model.floors, findRooms(model.walls), () => model.nextId++);
+    const rooms = findOpenRooms(model.walls, model.gaps);
+    // A gap only matters as the side of a room.
+    model.gaps = model.gaps.filter(({ id }) => rooms.some(({ wallIds }) => wallIds.includes(id)));
+    model.floors = settleFloors(model.floors, rooms, newId);
     if (snapshot() !== before) {
       past.push(before);
       future.length = 0;
@@ -76,27 +88,37 @@ export function createCommands(model, onChange) {
     /** Builds a wall from a to b, with the look of another one if given. Returns its id. */
     addWall: (a, b, like) => change(() => {
       const id = model.nextId++;
-      model.walls.push(createWall(id, a, b, like?.finish, like?.height));
-      faceOutwards(model.walls);
+      const wall = createWall(id, a, b, like?.finish, like?.height);
+      setWalls([...model.walls, wall], fillGaps(model.gaps, wall, newId));
       return id;
     }),
     /** Moves a corner, with all walls that meet there. Does nothing when they would not fit. */
     moveCorner: (from, to) => change(() => {
       const { walls, problem } = reshape(model.walls, from, to);
       if (problem) return;
-      model.walls = walls;
-      faceOutwards(model.walls);
+      setWalls(walls, followGaps(model.gaps, model.walls, walls));
     }),
     /** Bends a wall into part of a circle, or makes it straight with 0. Does nothing when it would not fit. */
     bendWall: (id, bend) => change(() => {
       const { walls, problem } = bendWall(model.walls, id, bend);
       if (problem) return;
-      model.walls = walls;
-      faceOutwards(model.walls);
+      setWalls(walls, followGaps(model.gaps, model.walls, walls));
     }),
     removeWall: (id) => change(() => {
-      model.walls = model.walls.filter((w) => w.id !== id);
-      faceOutwards(model.walls);
+      const { walls, gaps } = removeWall(model.walls, model.gaps, id, newId);
+      setWalls(walls, gaps);
+    }),
+    /** Takes a piece out of a wall. What stays are walls of their own. Returns how many. */
+    cutWall: (id, from, to) => change(() => {
+      const before = model.walls.length;
+      const { walls, gaps } = cutWall(model.walls, model.gaps, id, from, to, newId);
+      setWalls(walls, gaps);
+      return walls.length - before + 1;
+    }),
+    /** Takes away the floor of a room that has a gap. A closed room always has one. */
+    removeFloor: (id) => change(() => {
+      const { wallIds } = findFloor(model, id);
+      model.gaps = model.gaps.filter((gap) => !wallIds.includes(gap.id));
     }),
     /** Changes a wall's material, shape, type or special finish. */
     setFinish: (wallId, finish) => change(() => applyFinish(findWall(model, wallId), { ...finish })),

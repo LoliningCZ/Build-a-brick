@@ -30,6 +30,9 @@ export function createUi({ model, commands, getPlacement, goHome }) {
       choice.blur();
     });
   }
+  $('cut-start').addEventListener('click', () => getPlacement().startCut());
+  $('cut-stop').addEventListener('click', () => getPlacement().stopCut());
+  $('cut-done').addEventListener('click', () => getPlacement().finishCut());
   $('home').addEventListener('click', goHome);
   undo.addEventListener('click', () => commands.undo());
   redo.addEventListener('click', () => commands.redo());
@@ -40,7 +43,10 @@ export function createUi({ model, commands, getPlacement, goHome }) {
     const key = event.key.toLowerCase();
     if (key === 'escape') {
       toggleMenu(false);
-      getPlacement().cancel();
+      if (getPlacement().state.cut) getPlacement().stopCut();
+      else getPlacement().cancel();
+    } else if (key === 'enter' && getPlacement().state.cut && event.target.tagName !== 'BUTTON') {
+      getPlacement().finishCut();
     } else if (key === 'delete' || key === 'backspace') {
       getPlacement().removeSelected();
     } else if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
@@ -66,7 +72,7 @@ export function createUi({ model, commands, getPlacement, goHome }) {
   };
   const roomFor = (type) => model.walls.some((wall) => findSpot(wall, type, wall.length / 2, wall.height / 2, { touches: touchesOn(wall, model.walls) }));
 
-  function hintFor({ placing, selectedId, dragging, selectedWallId, selectedFloorId, start, drawing, corner }) {
+  function hintFor({ placing, selectedId, dragging, selectedWallId, selectedFloorId, start, held, drawing, corner, cut, pieces }) {
     if (dragging?.edges && dragging.rect) {
       const { width, height } = dragging.rect;
       const name = dragging.type === 'door' ? doorKind(width) : 'window';
@@ -79,29 +85,34 @@ export function createUi({ model, commands, getPlacement, goHome }) {
       if (drawing.like) return 'Connected. The new wall takes over the look of this one.';
       return 'Let go to build the wall.';
     }
-    if (placing === 'wall') {
-      return start?.joined ? 'Drag from here to build on to this wall.' : `Drag to draw a wall. Let go to build it. ${stop()} when you are done.`;
+    if (start) {
+      if (held?.wallId) return 'Let go to change this wall, or drag to build on to it.';
+      if (held?.floorId) return 'Let go to change this floor, or drag to build a wall here.';
+      return 'Keep holding, then drag to build a wall.';
     }
+    if (cut) return `Slide the two markers around the part to take out. ${touch ? 'Tap the tick' : 'Press Enter'} to cut.`;
+    if (pieces !== null) return ['The wall is gone.', 'Cut. Hold the wall to change it.', 'Two walls now. Hold either one to change it.'][pieces];
     if (placing) {
       if (!model.walls.length) return `Build a wall first, then put the ${placing} in it. ${stop()} to stop.`;
       if (!roomFor(placing)) return `There is no room left for another ${placing}. ${stop()} to stop.`;
       return `${touch ? 'Tap' : 'Click'} a wall to place the ${placing}. ${stop()} to stop.`;
     }
     if (selectedId) return `Drag to move it. Drag a dot to scale it. ${removeIt()} to remove it.`;
-    if (selectedWallId) return `Drag an end to reshape the room, or the middle to bend the wall. ${removeIt()} to remove it.`;
+    if (selectedWallId) return `Drag an end to reshape the room, or the middle to bend the wall. ${touch ? 'Tap' : 'Click'} the scissors to cut a piece out.`;
+    if (selectedFloorId && getPlacement().hasGap(selectedFloorId)) return `Choose how this floor looks. ${removeIt()} to remove it.`;
     if (selectedFloorId) return `Choose how this floor looks. ${touch ? 'Tap' : 'Click'} outside it when you are done.`;
-    if (!model.walls.length) return 'Press + to build a wall.';
-    if (!model.walls.some((wall) => wall.openings.length)) return `Press + to add a wall, a door or a window. ${model.floors.some((f) => !f.open) ? 'Hold a wall or a floor' : 'Hold a wall'} to change it.`;
-    if (model.floors.some((f) => !f.open)) return 'Tap a door or window to open it. Hold it, a wall or a floor to change it.';
-    return 'Tap a door or window to open it. Hold it, or a wall, to change it.';
+    if (!model.walls.length) return 'Hold the grass, then drag to build a wall.';
+    if (!model.walls.some((wall) => wall.openings.length)) return 'Hold the grass, then drag to build a wall. Press + to add a door or a window.';
+    if (model.floors.some((f) => !f.open)) return 'Hold the grass and drag to build. Hold a wall, floor, door or window to change it.';
+    return 'Hold the grass and drag to build. Hold a wall, door or window to change it.';
   }
 
   return {
     update(state) {
       undo.disabled = !commands.canUndo();
       redo.disabled = !commands.canRedo();
-      remove.disabled = !state.selectedId && !state.selectedWallId;
-      wallPanel.update(state.selectedWallId);
+      remove.disabled = state.cut !== null || (!state.selectedId && !state.selectedWallId && !getPlacement().hasGap(state.selectedFloorId));
+      wallPanel.update(state.cut ? null : state.selectedWallId);
       floorPanel.update(state.selectedFloorId);
       // While you place something, the plus is the way to stop.
       const busy = state.placing !== null;

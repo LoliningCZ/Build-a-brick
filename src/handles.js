@@ -1,5 +1,6 @@
 // The dots around a selected door or window that scale it.
 import * as THREE from 'three';
+import { curvesWindows, placeAt } from './curve.js';
 import { standOn } from './wall-group.js';
 
 const EDGES = [
@@ -37,12 +38,14 @@ export function createHandles(scene, camera, canvas) {
     return { edges, sprite };
   });
   let shown = null;
+  let around = null;
   let depth = 0;
   let side = 1;
 
   /** Shows the dots on an opening, or hides them when opening is null. */
   function show(opening, wall) {
     shown = opening;
+    around = opening?.type === 'window' && curvesWindows(wall) ? wall : null;
     if (opening) standOn(frame, wall, opening.x + opening.width / 2);
     for (const { edges, sprite } of dots) {
       // A door stands on the ground, so it has no lower dots.
@@ -50,7 +53,8 @@ export function createHandles(scene, camera, canvas) {
       if (!sprite.visible) continue;
       const x = edges.left ? 0 : edges.right ? 1 : 0.5;
       const y = edges.bottom ? 0 : edges.top ? 1 : 0.5;
-      sprite.position.set(opening.width * (x - 0.5), opening.y + opening.height * y, 0);
+      sprite.userData.x = opening.width * (x - 0.5);
+      sprite.position.set(sprite.userData.x, opening.y + opening.height * y, 0);
       depth = wall.thickness / 2 + 0.05;
     }
     update();
@@ -63,6 +67,12 @@ export function createHandles(scene, camera, canvas) {
     const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas.clientHeight;
     for (const { sprite } of dots) {
       sprite.position.z = side * depth;
+      if (around) {
+        // Along a curved window, the dots follow the wall.
+        const [x, z] = placeAt(around, shown.x + shown.width / 2 + sprite.userData.x, side * depth);
+        frame.worldToLocal(local.set(x, 0, z));
+        sprite.position.set(local.x, sprite.position.y, local.z);
+      }
       sprite.scale.setScalar(sprite.getWorldPosition(world).distanceTo(camera.position) * perPixel * 22);
     }
   }

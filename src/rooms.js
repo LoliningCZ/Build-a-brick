@@ -93,9 +93,9 @@ export function findRooms(walls) {
   return rooms;
 }
 
-/** Turns walls around where needed, so their outside faces away from the room. Walls between two rooms stay as they are. */
-export function faceOutwards(walls) {
-  const rooms = findRooms(walls);
+/** Turns walls around where needed, so their outside faces away from the room, which may have gaps. Walls between two rooms stay as they are. */
+export function faceOutwards(walls, gaps = []) {
+  const rooms = findRooms([...walls, ...gaps]);
   for (const wall of walls) {
     const near = [0, 0];
     for (const room of rooms) {

@@ -224,7 +224,7 @@ function createBuiltMap() {
     for (const [x, z] of points) ctx.lineTo(x, z);
     ctx.fill();
   };
-  function draw(walls, rooms) {
+  function draw(walls, gaps, rooms) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#000';
@@ -240,8 +240,8 @@ function createBuiltMap() {
     }
     ctx.strokeStyle = '#f00';
     ctx.globalCompositeOperation = 'lighter';
-    for (const wall of walls) {
-      ctx.lineWidth = wall.thickness + 0.38;
+    for (const [wall, wide] of [...walls.map((w) => [w, 0.38]), ...gaps.map((g) => [g, 0.1])]) {
+      ctx.lineWidth = wall.thickness + wide;
       ctx.beginPath();
       for (const s of stepsAlong(wall)) ctx.lineTo(...placeAt(wall, s));
       ctx.stroke();
@@ -297,8 +297,8 @@ export function createField(scene, biome) {
     setBiome,
     groundAt: (x, z) => groundHeight(x, z, hillHeight),
     /** Clears the grass under the building and lets the sun's shadows reach all of it. */
-    setBuilding(walls, rooms, { x, z, radius }) {
-      built.draw(walls, rooms);
+    setBuilding(walls, gaps, rooms, { x, z, radius }) {
+      built.draw(walls, gaps, rooms);
       const [sun] = light;
       const wide = Math.max(11, radius + 5);
       Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide * 0.82, bottom: -wide * 0.82, far: 40 + wide * 2 });

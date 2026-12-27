@@ -45,6 +45,8 @@ export function buildWallGroup({ joints, sinks, ...wall }, materials) {
   const longer = {
     ...wall,
     length: wall.length + before + after,
+    // The curve stays as tight as it was.
+    bend: (wall.bend * (wall.length + before + after)) / wall.length,
     openings: wall.openings.map((o) => ({ ...o, x: o.x + before })),
   };
   const built = withSalt(wall.id - 1, () => buildWall(longer, materials));

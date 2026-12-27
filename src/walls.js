@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildBeams } from './beams.js';
 import { createBoxes } from './boxes.js';
 import { buildCobwebs } from './cobwebs.js';
+import { curvesWindows, radiusOf } from './curve.js';
 import { cutOut } from './cutout.js';
 import { buildDoor } from './doors.js';
 import { describe } from './finishes.js';
@@ -60,13 +61,23 @@ export function buildWall(wall, materials) {
   for (const opening of openings) {
     const part = opening.type === 'door'
       ? buildDoor(opening, thickness, materials)
-      : buildWindow(opening, thickness, materials);
+      : buildWindow(opening, thickness, materials, curvesWindows(wall) ? radiusOf(wall) : Infinity);
     part.position.set(opening.x + opening.width / 2 - length / 2, opening.y, 0);
-    // Doors and windows stay flat when the wall is bent.
-    part.userData.opening = { x: part.position.x, width: opening.width };
     // Lets the scene find and swing the leaves that belong to this opening.
     for (const child of part.children) if (child.userData.openAngle) child.userData.openingId = opening.id;
-    group.add(part);
+    // Doors stay flat when the wall is bent. Of a window, only the panes do.
+    if (opening.type === 'window' && curvesWindows(wall)) {
+      for (const child of [...part.children]) {
+        const { pane } = child.userData;
+        child.position.add(part.position);
+        const holder = new THREE.Group().add(child);
+        if (pane) holder.userData.opening = { x: part.position.x + pane.x, width: pane.width };
+        group.add(holder);
+      }
+    } else {
+      part.userData.opening = { x: part.position.x, width: opening.width };
+      group.add(part);
+    }
   }
   group.traverse((o) => {
     if (!o.isMesh) return;

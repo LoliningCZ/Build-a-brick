@@ -234,23 +234,53 @@ test('walls that stand against a wall follow when it bends, and undo puts them b
   assert.equal(JSON.stringify(model), before);
 });
 
-test('a wall stops bending when a door or window no longer fits', () => {
+test('a wall stops bending when a door no longer fits, but windows bend along', () => {
   const { model, commands } = build([[0, 0], [4, 0]]);
   const { id } = model.walls[0];
   assert.equal(mostBend(model.walls[0]), Math.PI);
   commands.addOpening(id, 'window', 2, 1.5);
-  commands.resizeOpening(model.walls[0].openings[0].id, { right: true }, 3.2, 1.5);
+  commands.resizeOpening(model.walls[0].openings[0].id, { right: true }, 3.4, 1.5);
+  assert.ok(model.walls[0].openings[0].width > 1.9);
+  assert.equal(mostBend(model.walls[0]), Math.PI);
+  assert.equal(bendWall(model.walls, id, Math.PI).problem, null);
+  commands.removeOpening(model.walls[0].openings[0].id);
+  commands.addOpening(id, 'door', 2, 1);
+  commands.resizeOpening(model.walls[0].openings[0].id, { right: true }, 3.4, 1);
   const most = mostBend(model.walls[0]);
   assert.ok(most > 0.1 && most < 2);
   assert.equal(bendWall(model.walls, id, most * 0.99).problem, null);
   assert.equal(bendWall(model.walls, id, most * 1.02).problem, 'openings');
-  // On a tight curve, new ones start smaller and cannot grow too wide.
-  const { model: tower, commands: change } = build([[0, 0], [2.4, 0]]);
-  change.bendWall(tower.walls[0].id, Math.PI);
-  change.addOpening(tower.walls[0].id, 'window', 1.8, 1.5);
-  const [window] = tower.walls[0].openings;
+  // In a very tight curve, windows stay flat and narrow.
+  const { model: post, commands: change } = build([[0, 0], [1.2, 0]]);
+  change.bendWall(post.walls[0].id, Math.PI);
+  change.addOpening(post.walls[0].id, 'window', 0.9, 1.5);
+  const [window] = post.walls[0].openings;
   change.resizeOpening(window.id, { right: true }, 9, 1.5);
-  assert.ok(tower.walls[0].openings[0].width <= widestOpening(tower.walls[0]) + 1e-9);
+  assert.ok(post.walls[0].openings[0].width <= widestOpening(post.walls[0], 'window') + 1e-9);
+});
+
+test('a window in a curved wall has flat panes, and its frame follows the curve', () => {
+  for (const bend of [2.4, -2.4]) {
+    const wall = createWall(1, [-2, 0], [2, 0], defaultFinish('plaster'), 3, bend);
+    wall.openings.push({ id: 5, type: 'window', x: 0.5, y: 0.8, width: wall.length - 1, height: 1.8 });
+    const group = buildWallGroup(describeWall(wall, [wall]), materials);
+    standOn(group, wall);
+    group.updateMatrixWorld(true);
+    const leaves = [];
+    group.traverse((o) => o.userData.openingId === 5 && leaves.push(o));
+    assert.ok(leaves.length > 4);
+    const p = new Vector3();
+    for (const leaf of leaves) {
+      leaf.traverse((o) => {
+        if (!o.isMesh) return;
+        const { position } = o.geometry.attributes;
+        for (let k = 0; k < position.count; k++) {
+          p.fromBufferAttribute(position, k).applyMatrix4(o.matrixWorld);
+          assert.ok(Math.abs(placeOn(wall, [p.x, p.z]).off) < 0.09, 'panes stay in the frame');
+        }
+      });
+    }
+  }
 });
 
 test('a bent wall keeps its shape: nothing is lost, and everything lies on the curve', () => {

@@ -4,6 +4,7 @@
 // All of them are on the outside of the wall.
 import * as THREE from 'three';
 import { beamLines } from './beams.js';
+import { curvesWindows } from './curve.js';
 import { strength } from './finishes.js';
 import { measureFace } from './measure.js';
 import { createRandom } from './random.js';
@@ -335,7 +336,9 @@ export function buildCobwebs(wall, materials, structure) {
       finishThreads();
       group.add(into.group);
       // It turns with its door or window when the wall is bent.
-      into.group.userData.opening = { x: x + width / 2 - length / 2, width };
+      into.group.userData.opening = !door && curvesWindows(wall)
+        ? { x: into.group.position.x + (dir * size) / 2, width: size }
+        : { x: x + width / 2 - length / 2, width };
       corners.push({ id, web: into.group });
     };
     const dir = number % 2 ? 1 : -1;
