@@ -64,6 +64,22 @@ export function planStart(walls, point, reach) {
 }
 
 /**
+ * The end of another wall that a wall from start could stop level with, so the next wall can close the shape
+ * squarely. long is how far it reaches now. Returns { place, level }, or null when none is close enough.
+ */
+function levelWith(walls, start, direction, long, reach) {
+  let guide = null;
+  let nearest = reach;
+  for (const wall of walls) {
+    for (const place of [wall.a, wall.b]) {
+      const level = dot(subtract(place, start), direction);
+      if (Math.abs(level) > SHORTEST_WALL && Math.abs(level - long) < nearest) [guide, nearest] = [{ place, level }, Math.abs(level - long)];
+    }
+  }
+  return guide;
+}
+
+/**
  * Where a wall that started at start ends when the pointer is at point.
  * Returns { point, joined, end, guides }; guides are places it lines up with.
  */
@@ -89,17 +105,7 @@ export function planEnd(walls, start, point, reach) {
   }
   const direction = [Math.cos(angle), Math.sin(angle)];
 
-  // Stop level with the end of another wall, so the next wall can close the shape squarely.
-  let guide = null;
-  let nearest = reach;
-  if (straight !== null) {
-    for (const wall of walls) {
-      for (const place of [wall.a, wall.b]) {
-        const level = dot(subtract(place, start.point), direction);
-        if (level > SHORTEST_WALL && Math.abs(level - long) < nearest) [guide, nearest] = [{ place, level }, Math.abs(level - long)];
-      }
-    }
-  }
+  const guide = straight === null ? null : levelWith(walls, start.point, direction, long, reach);
   long = guide ? guide.level : round(long, 0.1);
   const end = add(start.point, direction, long);
   return { point: end, joined: null, end: null, guides: guide && distance(end, guide.place) > 0.1 ? [guide.place] : [] };
@@ -175,5 +181,8 @@ export function planCorner(walls, from, point, reach) {
     const both = add(first.far, first.direction, cross(subtract(far, first.far), direction) / turn);
     if (distance(both, target) < reach * 1.4) return { point: both, joined: null, end: null, guides: [first.far, far] };
   }
-  return { point: add(first.far, first.direction, round(first.level, 0.1)), joined: null, end: null, guides: [first.far] };
+  // The same alignment with other walls as while drawing a new one.
+  const guide = levelWith(others, first.far, first.direction, first.level, reach);
+  const end = add(first.far, first.direction, guide ? guide.level : round(first.level, 0.1));
+  return { point: end, joined: null, end: null, guides: guide && distance(end, guide.place) > 0.1 ? [first.far, guide.place] : [first.far] };
 }

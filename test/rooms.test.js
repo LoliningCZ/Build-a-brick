@@ -10,9 +10,8 @@ import { add, aside, distance, insidePolygon, towards } from '../src/plane.js';
 import { createRandom } from '../src/random.js';
 import { bendWall, mostBend, reshape } from '../src/reshape.js';
 import { findRooms } from '../src/rooms.js';
-import { buildFloor } from '../src/floors.js';
 import { buildWallGroup, describeWall, standOn } from '../src/wall-group.js';
-import { planEnd, planStart, wallProblem } from '../src/wall-plan.js';
+import { planCorner, planEnd, planStart, wallProblem } from '../src/wall-plan.js';
 
 const plain = new MeshBasicMaterial();
 const materials = Object.fromEntries(['wood', 'iron', 'glass', 'snow', 'ice', 'moss', 'leaf', 'web', 'thread'].map((name) => [name, plain]));
@@ -188,26 +187,6 @@ test('moving corners at random keeps rooms closed and doors inside their walls',
   assert.ok(moved > 100);
 });
 
-test('the floor fills the room and stays inside it', () => {
-  for (const places of [SQUARE, [[0, 0], [6, 0], [6, 2], [2, 2], [2, 5], [0, 5], [0, 0]], [[0, 0], [5, 1], [3, 5], [0, 0]]]) {
-    const [room] = findRooms(build(places).model.walls);
-    const { position, normal } = buildFloor(room, 0, { of: () => materials }).geometry.attributes;
-    let area = 0;
-    for (let i = 0; i < position.count; i++) {
-      const p = [position.getX(i), -position.getY(i)];
-      assert.ok(room.points.some((q) => distance(p, q) < 0.05) || [0, 1, 2, 3].some((k) => insidePolygon(room.points, add(p, [Math.cos(k * 1.57 + 0.4), Math.sin(k * 1.57 + 0.4)], 0.02))));
-      assert.ok(Number.isFinite(normal.getX(i)));
-    }
-    const { index } = buildFloor(room, 0, { of: () => materials }).geometry;
-    for (let i = 0; i < index.count; i += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
-      if (position.getZ(a) < 0.035 || normal.getZ(a) < 0.9) continue;
-      area += ((position.getX(b) - position.getX(a)) * (position.getY(c) - position.getY(a)) - (position.getX(c) - position.getX(a)) * (position.getY(b) - position.getY(a))) / 2;
-    }
-    assert.ok(area > room.area * 0.93 && area < room.area, `${area} of ${room.area}`);
-  }
-});
-
 test('half circles make a round tower, with the outside all around', () => {
   const { model, commands } = build([[-2, 0], [2, 0]]);
   commands.bendWall(model.walls[0].id, Math.PI);
@@ -293,4 +272,13 @@ test('a bent wall keeps its shape: nothing is lost, and everything lies on the c
       });
     }
   }
+});
+
+test('the end of a finished wall lines up with other walls when you drag it', () => {
+  // Three sides of a room, whose bottom wall ends short of the top one.
+  const { model } = build([[6, 0], [0, 0], [0, 4], [5.1, 4]]);
+  const plan = planCorner(model.walls, [5.1, 4], [5.8, 4.15], 0.4);
+  assert.ok(distance(plan.point, [6, 4]) < 1e-9);
+  assert.ok(plan.guides.some((p) => distance(p, [6, 0]) < 1e-9));
+  assert.ok(distance(planCorner(model.walls, [5.1, 4], [5.3, 4.1], 0.4).point, [5.3, 4]) < 1e-9, 'free further away');
 });

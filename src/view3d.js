@@ -75,12 +75,23 @@ export function createView(canvas, biome) {
     wallOutline.geometry = new THREE.BufferGeometry().setFromPoints(lines.map(([[x, z], y]) => new THREE.Vector3(x, y, z)));
   }
 
+  const floorOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#fff3b8', depthTest: false, transparent: true }));
+  floorOutline.frustumCulled = false;
+  floorOutline.renderOrder = 8;
+  scene.add(floorOutline);
+  function outlineFloor(loops) {
+    const lines = loops.flatMap((loop) => loop.flatMap((p, i) => [p, loop[(i + 1) % loop.length]]));
+    floorOutline.geometry.dispose();
+    floorOutline.geometry = new THREE.BufferGeometry().setFromPoints(lines.map(([x, z]) => new THREE.Vector3(x, 0.06, z)));
+  }
+
   /**
-   * Shows the building. marked is { wall, opening } or { wall } to outline, scalable adds the dots to a
-   * door or window, draft is the wall being drawn as { wall, wrong }, and signs are for the markers.
+   * Shows the building. marked is { wall, opening }, { wall } or { floor } to outline, scalable adds the dots to a
+   * door or window, draft is the wall being drawn as { wall, wrong }, signs are for the markers,
+   * and moving is true while walls are being reshaped.
    */
-  function show(walls, { marked = null, scalable = false, draft = null, signs = {} } = {}) {
-    const { rooms, changed } = building.show(walls);
+  function show(walls, floors, { marked = null, scalable = false, draft = null, signs = {}, moving = false } = {}) {
+    const { rooms, changed } = building.show(walls, floors, moving);
     if (changed) {
       building.swing(easedOpenness);
       const places = walls.flatMap((w) => stepsAlong(w).map((s) => placeAt(w, s)));
@@ -95,7 +106,10 @@ export function createView(canvas, biome) {
     const opening = marked?.opening;
     handles.show(scalable && opening ? opening : null, marked?.wall);
     outline.visible = Boolean(opening);
-    wallOutline.visible = Boolean(marked) && !opening;
+    wallOutline.visible = Boolean(marked?.wall) && !opening;
+    const room = rooms.find(({ id }) => id === marked?.floor);
+    floorOutline.visible = Boolean(room);
+    if (room) outlineFloor(room.outline);
     if (wallOutline.visible) outlineWall(marked.wall);
     if (opening) {
       const { wall } = marked;

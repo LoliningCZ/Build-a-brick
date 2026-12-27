@@ -1,6 +1,7 @@
 // Everything that is built, as it stands in the scene: walls, floors, and the wall you are drawing.
 import * as THREE from 'three';
-import { buildFloor } from './floors.js';
+import { settleFloors } from './floor-plan.js';
+import { buildFloor, describeRoomFloor, visibleOutline } from './floors.js';
 import { findRooms } from './rooms.js';
 import { buildWallGroup, describeWall, standOn } from './wall-group.js';
 
@@ -10,19 +11,25 @@ export function createBuilding(scene, materials) {
   // Walls and floors are only built again when something about them changed.
   const walls = new Map();
   const floors = new Map();
+  let shownRooms = [];
+  let shownFloors = '';
   let draft = null;
   let leaves = [];
 
   function dispose(group) {
     scene.remove(group);
+    group.userData.release?.();
     group.traverse((o) => {
       o.geometry?.dispose();
       if (o.isInstancedMesh) o.dispose();
     });
   }
 
-  /** Shows these walls and their floors. Returns the rooms, and whether anything changed. */
-  function show(list) {
+  /**
+   * Shows these walls with the floors of their rooms. moving is true while walls are being reshaped: then new floors
+   * leave out what grows and lies on them. Returns the rooms with their floors, and whether anything changed.
+   */
+  function show(list, remembered, moving = false) {
     let changed = false;
     for (const [id, { group }] of walls) {
       if (list.some((w) => w.id === id)) continue;
@@ -53,22 +60,37 @@ export function createBuilding(scene, materials) {
     }
     leaves = [...walls].flatMap(([wallId, entry]) => entry.leaves.map((leaf) => ({ leaf, wallId })));
 
-    const rooms = changed ? findRooms(list).sort((p, q) => q.area - p.area) : null;
-    if (rooms) {
-      const wanted = new Map(rooms.map((room, i) => [JSON.stringify([i, room.points.map((p) => p.map((v) => v.toFixed(3)))]), [room, i]]));
+    const now = `${JSON.stringify(remembered)}${moving}`;
+    if (changed || now !== shownFloors) {
+      shownFloors = now;
+      changed = true;
+      const found = findRooms(list);
+      // While walls move, rooms can come and go that the building does not know yet.
+      let guest = -1;
+      const settled = settleFloors(remembered, found, () => guest--);
+      shownRooms = found.map((room, i) => ({ ...room, ...settled[i] })).sort((p, q) => q.area - p.area);
+      const thicknessOf = (id) => list.find((w) => w.id === id).thickness;
+      const wanted = new Map();
+      shownRooms.forEach((room, i) => {
+        const description = describeRoomFloor(room, i, shownRooms, thicknessOf);
+        room.outline = visibleOutline(description);
+        wanted.set(JSON.stringify(description), description);
+      });
       for (const [key, floor] of floors) {
-        if (wanted.has(key)) continue;
-        dispose(floor);
+        if (wanted.has(key) && (moving || !floor.quick)) continue;
+        dispose(floor.group);
         floors.delete(key);
       }
-      for (const [key, [room, i]] of wanted) {
-        if (floors.has(key)) continue;
-        const floor = buildFloor(room, i, materials);
-        scene.add(floor);
-        floors.set(key, floor);
+      for (const [key, description] of wanted) {
+        if (!floors.has(key)) {
+          const group = buildFloor(description, materials, moving);
+          scene.add(group);
+          floors.set(key, { group, quick: moving });
+        }
+        shownRooms.find(({ id }) => id === description.id).grass = floors.get(key).group.userData.grass;
       }
     }
-    return { rooms, changed };
+    return { rooms: shownRooms, changed };
   }
 
   // The wall you are drawing is see-through, and red where it cannot stand.

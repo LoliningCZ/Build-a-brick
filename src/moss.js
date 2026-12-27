@@ -14,12 +14,12 @@ const CELL = 0.0125;
 const EDGE = 0.15;
 const MOST_TUFTS = 42000;
 
-const DARK = new THREE.Color('#3d5118');
-const GREEN = new THREE.Color('#64801f');
-const BRIGHT = new THREE.Color('#a3b92f');
+export const DARK = new THREE.Color('#3d5118');
+export const GREEN = new THREE.Color('#64801f');
+export const BRIGHT = new THREE.Color('#a3b92f');
 
 /** A tiny star of leaves that points away from the wall. */
-function tuftGeometry() {
+export function tuftGeometry() {
   const [position, normal, index] = [[], [], []];
   for (let i = 0; i < 6; i++) {
     const angle = (i / 6) * Math.PI * 2 + (i % 2) * 0.3;

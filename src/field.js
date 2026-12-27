@@ -209,7 +209,7 @@ function createLight(biome) {
   return [sun, new THREE.HemisphereLight(biome.shadeSky, biome.shadeGround, biome.shadeStrength)];
 }
 
-/** A map of the land seen from above: red where walls and floors keep the grass away, and also green inside a room. */
+/** A map of the land seen from above: red where walls and floors keep the grass away, and also green inside a room, except where a meadow grows in it. */
 function createBuiltMap() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 768;
@@ -219,18 +219,24 @@ function createBuiltMap() {
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
   const scale = canvas.width / BUILT_SIZE;
+  const fill = (points) => {
+    ctx.beginPath();
+    for (const [x, z] of points) ctx.lineTo(x, z);
+    ctx.fill();
+  };
   function draw(walls, rooms) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-    ctx.fillStyle = '#ff0';
     ctx.lineCap = 'square';
-    for (const { points } of rooms) {
-      ctx.beginPath();
-      for (const [x, z] of points) ctx.lineTo(x, z);
-      ctx.fill();
+    // From the largest room to the smallest, because one can stand inside another.
+    for (const { points, grass } of rooms) {
+      ctx.fillStyle = '#ff0';
+      fill(points);
+      ctx.fillStyle = '#000';
+      grass?.forEach(fill);
     }
     ctx.strokeStyle = '#f00';
     ctx.globalCompositeOperation = 'lighter';

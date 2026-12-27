@@ -102,8 +102,9 @@ export function createBoxes() {
     /**
      * A flat shape on one side of the wall (side is 1 or -1), such as a slanted board.
      * front(x, y) and back are distances from the middle of the wall. shade(x, y) darkens the colour.
+     * sides can be left out when nobody sees them.
      */
-    addPlate(shape, front, back, side, { tint = '#ffffff', along = [0, 1], offset = 0, normal: facing = [0, 0, 1], shade = null } = {}) {
+    addPlate(shape, front, back, side, { tint = '#ffffff', along = [0, 1], offset = 0, normal: facing = [0, 0, 1], shade = null, sides = true } = {}) {
       setTint(tint);
       const first = position.length / 3;
       const clockwise = shape.reduce((sum, [x, y], i) => {
@@ -113,6 +114,7 @@ export function createBoxes() {
       const outside = clockwise === side > 0 ? -1 : 1;
       for (const [x, y] of shape) shapeVertex(x, y, side * front(x, y), facing[0], facing[1], side * facing[2], along, offset, shade ? shade(x, y) : 1);
       for (let i = 1; i < shape.length - 1; i++) index.push(first, first + (outside > 0 ? i : i + 1), first + (outside > 0 ? i + 1 : i));
+      if (!sides) return;
       shape.forEach((a, i) => {
         const b = shape[(i + 1) % shape.length];
         const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;

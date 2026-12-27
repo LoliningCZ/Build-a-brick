@@ -1,19 +1,22 @@
 // Mouse and touch. A tap opens or closes a door or window; holding it selects it, and a selected one
 // can be moved, or scaled by its dots. Holding a wall selects that, with its settings and a handle at
-// each end, and one in the middle that bends it. Also places new doors and windows, and draws new walls.
+// each end, and one in the middle that bends it. Holding a floor opens its settings. Also places new doors
+// and windows, and draws new walls.
 import { MOST_BEND, bendFor, directionAt, placeAt, placeOn } from './curve.js';
+import { findFloor, floorAt } from './floor-plan.js';
 import { touchesOn } from './joints.js';
 import { createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
+import { middleOf } from './outline.js';
 import { aside, distance, dot, samePlace, subtract, towards } from './plane.js';
 import { bendWall, mostBend, reshape } from './reshape.js';
-import { findRooms } from './rooms.js';
+import { findRooms, roomSize } from './rooms.js';
 import { orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
 
 const CLICK_DISTANCE = 6;
 const HOLD_TIME = 380;
 /** How close the pointer must be to a wall for a new one to hold on to it, in pixels and in metres. */
-const REACH = { pixels: 26, least: 0.3, most: 0.9 };
+const REACH = { pixels: 26, finger: 38, least: 0.3, most: 0.9 };
 const HANDLE_HEIGHT = 0.12;
 /** A wall that is almost straight, a quarter or half a circle becomes exactly that: [angle, how close]. */
 const CATCHES = [[0, 0.16], [Math.PI / 2, 0.12], [Math.PI, 0.2]];
@@ -21,7 +24,7 @@ const GREENERY = ['vines', 'mossy'];
 
 export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   const state = {
-    placing: null, preview: null, selectedId: null, selectedWallId: null, dragging: null,
+    placing: null, preview: null, selectedId: null, selectedWallId: null, selectedFloorId: null, dragging: null,
     // While drawing: where the wall would start, and the wall itself.
     start: null, drawing: null,
     // While reshaping: the corner that moves, or the wall that bends.
@@ -81,6 +84,11 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       };
     }
     if (start) return { dots: [{ at: up(start.point, start.joined ? 3.05 : 0.05), kind: start.joined ? 'held' : 'dot' }] };
+    const floor = findFloor(model, state.selectedFloorId);
+    if (floor) {
+      const [x, y] = middleOf(floor.points).at;
+      return { label: { at: [x, 0.05, y], text: `${roomSize(floor.points).toFixed(1)} m²` } };
+    }
     const wall = walls.find((w) => w.id === state.selectedWallId);
     if (!wall) return {};
     const middle = placeAt(wall, wall.length / 2);
@@ -100,12 +108,14 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     redraw = 0;
     if (!findOpening(state.selectedId)) state.selectedId = null;
     if (!findWall(model, state.selectedWallId)) state.selectedWallId = null;
+    if (!findFloor(model, state.selectedFloorId)) state.selectedFloorId = null;
     const walls = visibleWalls();
     const markedId = state.placing ? 'preview' : state.selectedId;
     const holder = walls.find((w) => w.openings.some((o) => o.id === markedId));
     const wall = walls.find((w) => w.id === state.selectedWallId);
-    view.show(walls, {
-      marked: holder ? { wall: holder, opening: holder.openings.find((o) => o.id === markedId) } : wall ? { wall } : null,
+    view.show(walls, model.floors, {
+      marked: holder ? { wall: holder, opening: holder.openings.find((o) => o.id === markedId) } : wall ? { wall } : state.selectedFloorId ? { floor: state.selectedFloorId } : null,
+      moving: Boolean(state.corner),
       scalable: !state.placing,
       draft: state.drawing && { wall: state.drawing.wall, wrong: Boolean(state.drawing.problem) },
       signs: signs(walls),
@@ -119,7 +129,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   }
 
   function select(change = {}) {
-    Object.assign(state, { placing: null, preview: null, selectedId: null, selectedWallId: null, start: null, drawing: null }, change);
+    Object.assign(state, { placing: null, preview: null, selectedId: null, selectedWallId: null, selectedFloorId: null, start: null, drawing: null }, change);
     view.setDrawing(state.placing === 'wall');
   }
 
@@ -158,7 +168,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     // Pointing at a wall means the foot of that wall, not the grass far behind it.
     const onWall = height ? null : view.wallUnder(event, walls);
     const place = onWall ? placeAt(onWall.wall, onWall.x) : view.placeUnder(event, height);
-    return place && { place, reach: Math.min(REACH.most, Math.max(REACH.least, view.metresFor(REACH.pixels, place))) };
+    return place && { place, reach: Math.min(REACH.most, Math.max(REACH.least, view.metresFor(event.pointerType === 'touch' ? REACH.finger : REACH.pixels, place))) };
   }
 
   function updateStart(event) {
@@ -247,6 +257,11 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     refreshSoon();
   }
 
+  const floorUnder = (event) => {
+    const place = view.placeUnder(event, 0.04);
+    return place && floorAt(model.floors, place);
+  };
+
   /** Runs an action when the current press stays in place long enough. */
   function hold(action) {
     const press = pressed;
@@ -316,6 +331,14 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       if (point) {
         hold(() => {
           select({ selectedWallId: point.wall.id });
+          refresh();
+        });
+        return;
+      }
+      const floor = floorUnder(event);
+      if (floor) {
+        hold(() => {
+          select({ selectedFloorId: floor.id });
           refresh();
         });
       }
@@ -390,7 +413,9 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       if (openingId) view.toggleOpen(openingId);
       if (openingId !== state.selectedId) state.selectedId = null;
       // A tap on open land puts the settings away; a tap on a wall keeps them.
-      if (!openingId && !view.wallUnder(event, model.walls)) state.selectedWallId = null;
+      const onWall = openingId || view.wallUnder(event, model.walls);
+      if (!onWall) state.selectedWallId = null;
+      if (state.selectedFloorId && (onWall || floorUnder(event)?.id !== state.selectedFloorId)) state.selectedFloorId = null;
     }
     refresh();
   });

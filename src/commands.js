@@ -1,9 +1,10 @@
 // Every change to the building goes through here, which is what makes undo and redo work.
+import { findFloor, settleFloors } from './floor-plan.js';
 import { touchesOn } from './joints.js';
 import { applyFinish, createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
 import { bendWall, reshape } from './reshape.js';
-import { faceOutwards } from './rooms.js';
+import { faceOutwards, findRooms } from './rooms.js';
 
 export function createCommands(model, onChange) {
   const past = [];
@@ -32,6 +33,7 @@ export function createCommands(model, onChange) {
     keep();
     const before = snapshot();
     const result = edit();
+    model.floors = settleFloors(model.floors, findRooms(model.walls), () => model.nextId++);
     if (snapshot() !== before) {
       past.push(before);
       future.length = 0;
@@ -102,6 +104,15 @@ export function createCommands(model, onChange) {
     tryFinish: (wallId, finish) => {
       beforeTrying ??= snapshot();
       applyFinish(findWall(model, wallId), { ...finish });
+      onChange();
+    },
+    /** Changes the look of a floor. */
+    setFloor: (id, finish) => change(() => {
+      findFloor(model, id).finish = { ...finish };
+    }),
+    tryFloor: (id, finish) => {
+      beforeTrying ??= snapshot();
+      findFloor(model, id).finish = { ...finish };
       onChange();
     },
     keepFinish: () => {

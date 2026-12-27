@@ -2,6 +2,7 @@
 import { beamLines } from './beams.js';
 import { BEAMS, FINISHES, defaultFinish } from './finishes.js';
 import { findWall } from './model.js';
+import { createSettingsPanel, swatches } from './settings-panel.js';
 
 const SHAPE_ICONS = {
   vertical: 'M4 4h40v28H4zM12 4v28M20 4v28M28 4v28M36 4v28',
@@ -37,6 +38,8 @@ function beamIcon(id) {
   return SHAPE_ICONS.smooth + beamLines(id, w, h).slice(0, -4).map(({ points }) => `M${points.map(at).join('L')}`).join('');
 }
 
+const pictureOf = (path) => `<svg viewBox="2 2 44 32"><clipPath id="inside"><path d="M3 3h42v30H3z" /></clipPath><path clip-path="url(#inside)" d="${path}" /></svg>`;
+
 const TABS = [
   { id: 'shape', title: 'Shape' },
   { id: 'type', title: 'Type' },
@@ -44,134 +47,31 @@ const TABS = [
   { id: 'special', title: 'Special' },
 ];
 
-export function createWallPanel({ model, commands, onClose }) {
-  const panel = document.getElementById('wall-panel');
-  // Going back to a material brings back what you last chose for it.
-  const lastChoice = {};
-  // Every special finish remembers how much of it you wanted.
-  const amounts = {};
-  let shown = '';
-  let tab = 'shape';
-  let wallId = null;
-  const finishNow = () => findWall(model, wallId).finish;
-
-  function option(key, { id, name, tints, color }, finish) {
-    const path = key === 'shape' ? SHAPE_ICONS[id] : key === 'beams' ? beamIcon(id) : null;
-    const icon = path
-      ? `<svg viewBox="2 2 44 32"><clipPath id="inside"><path d="M3 3h42v30H3z" /></clipPath><path clip-path="url(#inside)" d="${path}" /></svg>`
-      : `<i style="background:${tints ? `linear-gradient(135deg, ${tints[1]} 50%, ${tints[2]} 50%)` : color}"></i>`;
-    return `<button data-key="${key}" data-value="${id}" aria-pressed="${id === finish[key]}">${key === 'material' ? '' : icon}<span>${name}</span></button>`;
+function tabOf(tab, finish) {
+  const { shapes, types, specials } = FINISHES[finish.material];
+  if (tab === 'shape') return { list: shapes, icon: (id) => pictureOf(SHAPE_ICONS[id]) };
+  if (tab === 'type') return { list: types };
+  if (tab === 'special') {
+    const type = types.find((t) => t.id === finish.type);
+    return { list: specials.map((o) => (o.id === 'none' ? { ...o, color: type.tints[0] } : o)) };
   }
-
-  const group = (key, title, list, finish) => `
-    <div class="options ${key === 'shape' || key === 'beams' ? 'pictures' : ''}" role="group" aria-label="${title}">${list.map((o) => option(key, o, finish)).join('')}</div>`;
-
-  function render(finish) {
-    const options = FINISHES[finish.material];
-    const type = options.types.find((t) => t.id === finish.type);
-    const lists = { shape: options.shapes, type: options.types, beams: BEAMS, special: options.specials };
-    const chosen = (id) => lists[id].find((o) => o.id === finish[id]).name;
-    let content = '';
-    if (tab === 'special') content = group('special', 'Special', options.specials.map((o) => (o.id === 'none' ? { ...o, color: type.tints[0] } : o)), finish);
-    else content = group(tab, TABS.find((t) => t.id === tab).title, lists[tab], finish);
-    if (tab === 'special' && finish.special !== 'none') {
-      const percent = Math.round(finish.amount * 100);
-      content += `<label class="amount"><span>How much</span><output>${percent}%</output>
-        <input type="range" min="5" max="100" step="1" value="${percent}" style="--part:${percent}%"></label>`;
-    }
-    // Plaster has a timber ledge, so its beam wood matters even without a pattern.
-    if (tab === 'beams' && (finish.beams !== 'none' || finish.material === 'plaster')) {
-      const wood = FINISHES.wood.types.find((t) => t.id === finish.beamWood);
-      const swatch = ({ id, name, tints }) => `<button data-key="beamWood" data-value="${id}" aria-pressed="${id === wood.id}" aria-label="${name}" title="${name}"><i style="background:linear-gradient(135deg, ${tints[1]} 50%, ${tints[2]} 50%)"></i></button>`;
-      content += `<h3>Beam wood: ${wood.name}</h3><div class="swatches" role="group" aria-label="Beam wood">${FINISHES.wood.types.map(swatch).join('')}</div>`;
-    }
-    panel.innerHTML = `
-      <header><h2>Wall</h2><button data-close aria-label="Close settings" title="Close (Esc)">
-        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
-      <div class="switch" role="group" aria-label="Material">${Object.entries(FINISHES).map(([id, { name }]) => option('material', { id, name }, finish)).join('')}</div>
-      <div class="tabs" role="tablist">${TABS.map(({ id, title }) => `
-        <button role="tab" data-tab="${id}" aria-selected="${id === tab}">${title}<small>${chosen(id)}</small></button>`).join('')}</div>
-      <div class="content" role="tabpanel">${content}</div>`;
-  }
-
-  // Redrawing the wall takes a moment, so while the slider moves it happens once per frame at most.
-  let waiting = 0;
-  const showAmount = (percent) => {
-    panel.querySelector('.amount output').textContent = `${percent}%`;
-    panel.querySelector('.amount input').style.setProperty('--part', `${percent}%`);
-  };
-  const tryAmount = (input) => {
-    cancelAnimationFrame(waiting);
-    waiting = 0;
-    commands.tryFinish(wallId, { ...finishNow(), amount: input.value / 100 });
-  };
-  panel.addEventListener('input', ({ target }) => {
-    if (target.type !== 'range') return;
-    showAmount(target.value);
-    if (!waiting) waiting = requestAnimationFrame(() => tryAmount(target));
-  });
-  panel.addEventListener('change', ({ target }) => {
-    if (target.type !== 'range') return;
-    tryAmount(target);
-    amounts[finishNow().special] = finishNow().amount;
-    commands.keepFinish();
-  });
-
-  panel.addEventListener('click', (event) => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    if ('close' in button.dataset) {
-      onClose();
-      return;
-    }
-    if (button.dataset.tab) {
-      tab = button.dataset.tab;
-      render(finishNow());
-      panel.querySelector(`[data-tab="${tab}"]`).focus();
-      return;
-    }
-    const { key, value } = button.dataset;
-    const finish = finishNow();
-    if (finish[key] === value) return;
-    lastChoice[finish.material] = finish;
-    if (key === 'material') {
-      commands.setFinish(wallId, { ...(lastChoice[value] ?? defaultFinish(value)), special: finish.special, amount: finish.amount });
-    } else {
-      const amount = key === 'special' ? amounts[value] ?? 0.5 : finish.amount;
-      commands.setFinish(wallId, { ...finish, [key]: value, amount });
-    }
-    // The panel was drawn again, so give the keyboard its place back.
-    panel.querySelector(`[data-key="${key}"][data-value="${value}"]`)?.focus();
-  });
-
-  return {
-    /** Shows the settings of a wall, or puts them away when there is none. */
-    update(id) {
-      const open = id !== null;
-      if (id !== wallId) cancelAnimationFrame(waiting);
-      if (id !== wallId) waiting = 0;
-      wallId = id;
-      panel.hidden = !open;
-      if (!open) {
-        shown = '';
-        return;
-      }
-      // A new amount only moves the slider. Drawing the panel again would take it out of your hand.
-      const { amount, ...look } = finishNow();
-      const now = JSON.stringify([wallId, look]);
-      const slider = panel.querySelector('.amount input');
-      if (now === shown) {
-        const percent = Math.round(amount * 100);
-        if (slider && !waiting && Number(slider.value) !== percent) {
-          slider.value = percent;
-          showAmount(percent);
-        }
-        return;
-      }
-      shown = now;
-      const place = panel.querySelector('.content')?.scrollTop ?? 0;
-      render(finishNow());
-      panel.querySelector('.content').scrollTop = place;
-    },
-  };
+  // Plaster has a timber ledge, so its beam wood matters even without a pattern.
+  const woods = FINISHES.wood.types;
+  const more = finish.beams !== 'none' || finish.material === 'plaster' ? swatches('beamWood', 'Beam wood', woods, woods.find((t) => t.id === finish.beamWood)) : '';
+  return { list: BEAMS, icon: (id) => pictureOf(beamIcon(id)), more };
 }
+
+export const createWallPanel = ({ model, commands, onClose }) => createSettingsPanel({
+  panel: document.getElementById('wall-panel'),
+  title: 'Wall',
+  materials: FINISHES,
+  tabs: TABS,
+  tabOf,
+  read: (id) => findWall(model, id).finish,
+  set: commands.setFinish,
+  tryOut: commands.tryFinish,
+  keep: commands.keepFinish,
+  first: defaultFinish,
+  adjust: (finish) => finish,
+  onClose,
+});

@@ -6,6 +6,9 @@ import { turnAround } from './model.js';
 
 const SMALLEST_ROOM = 0.5;
 
+/** The size of a room in square metres, measured between the middles of its walls. */
+export const roomSize = (points) => Math.abs(signedArea(points));
+
 const signedArea = (points) => points.reduce((sum, [x, z], i) => {
   const [u, w] = points[(i + 1) % points.length];
   return sum + x * w - u * z;
@@ -41,7 +44,10 @@ function network(walls) {
   return { places, links: [...links.values()] };
 }
 
-/** All rooms, as { points, area, wallIds }. points are [x, z] places on the middle lines of the walls. */
+/**
+ * All rooms, as { points, sides, area, wallIds }. points are [x, z] places on the middle lines of the walls,
+ * and sides has the id of the wall from each point to the next.
+ */
 export function findRooms(walls) {
   const { places, links } = network(walls);
   let kept = links;
@@ -79,9 +85,10 @@ export function findRooms(walls) {
       way = list[(back - 1 + list.length) % list.length];
     }
     const points = loop.flatMap((way) => [places[way.from], ...way.points]);
+    const sides = loop.flatMap((way) => Array(way.points.length + 1).fill(way.wallId));
     const area = signedArea(points);
     // The one loop that goes the other way around is the outline of the whole building.
-    if (area > SMALLEST_ROOM) rooms.push({ points, area, wallIds: [...new Set(loop.map((way) => way.wallId))] });
+    if (area > SMALLEST_ROOM) rooms.push({ points, sides, area, wallIds: [...new Set(loop.map((way) => way.wallId))] });
   }
   return rooms;
 }

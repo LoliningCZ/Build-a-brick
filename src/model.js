@@ -3,6 +3,7 @@
 // in a straight line or along part of a circle (see curve.js for its bend).
 // Along a wall, x runs from 0 at a to wall.length at b, and y up from the ground.
 // Seen from its outside, a is the left end and b the right end.
+// floors has one floor for every room; see floor-plan.js.
 
 import { lengthOf } from './curve.js';
 import { defaultFinish, describe } from './finishes.js';
@@ -38,7 +39,7 @@ export function turnAround(wall) {
 }
 
 export function createModel() {
-  return { version: 4, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])] };
+  return { version: 5, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])], floors: [] };
 }
 
 export const findWall = (model, id) => model.walls.find((w) => w.id === id);

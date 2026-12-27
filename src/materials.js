@@ -1,47 +1,10 @@
 // Materials drawn in code, so the project needs no image files yet.
 import * as THREE from 'three';
 import { describe, strength } from './finishes.js';
+import { floorMarks, floorTexture } from './floor-marks.js';
+import { FOLLOW_CRACK, HELPERS, cracksOf } from './marks.js';
 import { createFixedRandom } from './random.js';
-
-const SIZE = 512;
-
-function makeTexture(base, draw) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, SIZE, SIZE);
-  draw(ctx, createFixedRandom(11));
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
-
-/** Wavy lines down the texture. Whole waves let it repeat without a seam. */
-function drawLines(ctx, random, count, sway, style) {
-  for (let i = 0; i < count; i++) {
-    const x = random() * SIZE;
-    const size = sway * (0.3 + random());
-    const phase = random() * Math.PI * 2;
-    ctx.strokeStyle = style();
-    ctx.lineWidth = 0.5 + random() * 2;
-    for (const shift of [-SIZE, 0, SIZE]) {
-      ctx.beginPath();
-      for (let y = 0; y <= SIZE; y += 16) ctx.lineTo(x + shift + Math.sin((y / SIZE) * Math.PI * 2 + phase) * size, y);
-      ctx.stroke();
-    }
-  }
-}
-
-function drawSpots(ctx, random, count, size, style) {
-  for (let i = 0; i < count; i++) {
-    ctx.fillStyle = style();
-    const r = size * (0.3 + random());
-    ctx.fillRect(random() * SIZE, random() * SIZE, r, r * (0.6 + random() * 0.8));
-  }
-}
+import { SIZE, drawLines, drawSpots, makeTexture } from './textures.js';
 
 function woodTexture({ grain = 1, flecks = 0 }) {
   return makeTexture('#e6d8c4', (ctx, random) => {
@@ -156,81 +119,11 @@ function stoneTexture(pattern) {
 // are real shapes: see moss.js, vines.js and ice.js.) The marks run across all planks or stones at once.
 // p is the place on the wall in metres, as if the wall were straight, along follows the wood grain, rgb is the colour to change,
 // They are only kept on the outside. light is the brightness of the wall's own texture, and glow is light the wall gives off itself.
-const HELPERS = `
-  float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
-  float noise3(vec3 p) {
-    vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
-  }
-  float cloud(vec3 p) { return noise3(p) * 0.55 + noise3(p * 2.3 + 7.0) * 0.29 + noise3(p * 5.1 + 3.0) * 0.16; }
-  // Fine crumbs that keep the edge of a mark from looking like a blur.
-  float crumbs(vec3 p) { return (noise3(p * 31.0) - 0.5) * 0.09 + (noise3(p * 83.0) - 0.5) * 0.07; }
-  // Changes a share between 0 and 1 with the slider: nothing at 0, the usual at 1 and close to full at 2.
-  float dose(float share) { return MUCH < 1.0 ? share * MUCH : mix(share, 1.0, (MUCH - 1.0) * 0.7); }
-  // Thin wandering lines.
-  float lines(vec3 p, float width) { return 1.0 - smoothstep(width * 0.4, width, abs(cloud(p) - 0.5)); }
-`;
-
-// Cracks with real depth. Each one is a thin split that lies in its own cell of the wood grain, so every
-// board gets its own. The shader follows the line of sight down into a split until it meets the side,
-// which is why a crack looks different when you walk past it. Lengths are in metres.
-const CRACKS = `
-  float crackSide = 0.0; float crackPixel = 0.0; float crackSize = 1.0;
-  float crackLayer(vec2 q, vec2 size, float share, float wide) {
-    vec2 g = q / size;
-    float column = floor(g.x);
-    g.y += hash3(vec3(column, 1.0, size.y * 40.0)) * 7.0;
-    vec3 id = vec3(column, floor(g.y), size.x * 90.0);
-    if (hash3(id + 3.0) > share * (0.35 + 0.65 * MUCH)) return 0.0;
-    float a = hash3(id + 17.0); float b = hash3(id + 31.0);
-    float t = (fract(g.y) - 0.5) / (0.26 + 0.22 * a);
-    float room = 1.0 - t * t;
-    if (room <= 0.0) return 0.0;
-    float s = fract(g.y) * 6.28;
-    float bend = (sin(s * 1.3 + a * 40.0) * 0.09 + sin(s * 3.7 + b * 40.0) * 0.045 + sin(s * 11.0 + a * 90.0) * 0.018) * WANDER;
-    float side = (fract(g.x) - 0.35 - 0.3 * b - bend) * size.x;
-    float width = wide * room * (0.45 + 0.55 * a) * crackSize;
-    float seen = max(width, crackPixel * 0.8);
-    float inside = max(0.0, 1.0 - abs(side) / seen) * width / seen;
-    if (inside > 0.0) crackSide = side;
-    return min(1.0, inside * 1.6) * (0.55 + 0.45 * room);
-  }
-  float crackField(vec2 q, float wider) { return max(crackLayer(q, CRACK_A, wider), crackLayer(q + 3.7, CRACK_B, wider)); }
-`;
 // Cell size (across and along the grain), share of cells with a crack, and half the width of a crack.
 const CRACK_SIZES = {
   weathered: { wood: ['vec2(0.105, 0.95), 0.5, 0.0135', 'vec2(0.055, 0.42), 0.3, 0.006'], other: ['vec2(0.5, 0.62), 0.85, 0.014', 'vec2(0.27, 0.33), 0.4, 0.008'] },
   charred: { wood: ['vec2(0.07, 0.6), 0.5, 0.0078', 'vec2(0.036, 0.22), 0.4, 0.0038'], other: ['vec2(0.42, 0.5), 0.4, 0.006', 'vec2(0.22, 0.27), 0.25, 0.0035'] },
 };
-const FOLLOW_CRACK = `
-    vec2 q = vec2(vGrain.x, vGrain.y * 2.0);
-    crackPixel = fwidth(q.x) + 0.25 * fwidth(q.y);
-    vec3 px = dFdx(vWorldPlace); vec3 py = dFdy(vWorldPlace);
-    vec3 facing = normalize(cross(px, py));
-    vec3 sight = normalize(vWorldPlace - cameraPosition);
-    if (dot(facing, sight) > 0.0) facing = -facing;
-    vec3 qa = cross(py, facing); vec3 qb = cross(facing, px);
-    float det = dot(px, qa);
-    det = abs(det) < 1e-12 ? 1e-12 : det;
-    vec3 acrossGrain = (qa * dFdx(q.x) + qb * dFdy(q.x)) / det;
-    vec3 alongGrain = (qa * dFdx(q.y) + qb * dFdy(q.y)) / det;
-    vec2 slide = vec2(dot(sight, acrossGrain), dot(sight, alongGrain)) / max(0.3, -dot(sight, facing));
-    // The cut ends of a board have no grain to follow.
-    float rim = length(acrossGrain) > 0.3 && length(alongGrain) > 0.3 ? crackField(q, 2.6) : 0.0;
-    float deep = 0.0;
-    if (rim > 0.0) {
-      for (int i = 0; i < 12; i++) {
-        float d = float(i) / 12.0;
-        if (crackField(q + slide * d * 0.03, 1.0) <= d) break;
-        deep = d + 1.0 / 12.0;
-      }
-    }
-    groove = smoothstep(0.0, 0.35, deep);
-    grooveFacing = -sign(crackSide) * normalize(acrossGrain + 1e-6);
-    rgb *= 1.0 + 0.22 * rim * (1.0 - groove);
-    rgb *= mix(1.0, 0.1, smoothstep(0.0, 0.8, deep));`;
-
 const MARKS = {
   // Deep splits in the wood or cracks in the stone, rain streaks under the ledge, and spots of lichen.
   weathered: `
@@ -299,10 +192,7 @@ function addMarks(material, much, shift, { special, material: base, shape }) {
   const wood = base === 'wood';
   const exposed = shape === 'exposed';
   const cracks = CRACK_SIZES[special]?.[wood ? 'wood' : 'other'];
-  // The two crack sizes become "size, share, width * wider" in the shader.
-  const crackCode = cracks
-    ? `#define WANDER ${wood ? '1.0' : '2.6'}\n${cracks.reduce((code, size, i) => code.replace(`${i ? 'CRACK_B' : 'CRACK_A'}, wider`, `${size} * wider`), CRACKS)}`
-    : '';
+  const crackCode = cracks ? cracksOf(cracks, wood ? '1.0' : '2.6') : '';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.MUCH = much;
     shader.uniforms.SHIFT = shift;
@@ -365,6 +255,33 @@ export function createMaterials() {
     };
   };
 
+  /**
+   * Makes the materials of one floor. kind is wood, stone, tile or earth, and type one of its types. edges is
+   * a picture of how far every place is from the walls, as { texture, area }, for dust and moss.
+   */
+  const floorMaterials = () => {
+    const made = new Map();
+    const shared = { MUCH: { value: 1 }, uEdges: { value: null }, uArea: { value: new THREE.Vector4() } };
+    return function forFloor({ kind, shape, type, special, amount = 0.5, edges }) {
+      shared.MUCH.value = strength({ amount });
+      if (edges) {
+        shared.uEdges.value = edges.texture;
+        shared.uArea.value.set(...edges.area);
+      }
+      const pattern = kind === 'tile' ? 'speckled' : type.pattern;
+      const texture = remember(textures, kind === 'wood' ? `${type.grain}-${type.flecks}` : kind === 'earth' ? `earth-${shape}` : pattern,
+        () => (kind === 'wood' ? woodTexture(type) : kind === 'earth' ? floorTexture(shape) : stoneTexture(pattern)));
+      return remember(made, [kind, kind === 'earth' ? shape : type.id, special].join(), () => {
+        const material = new THREE.MeshStandardMaterial({
+          map: texture, bumpMap: texture, bumpScale: { wood: 1.2, stone: 1.6, tile: 0.4, earth: 3 }[kind], vertexColors: true,
+          roughness: { wood: 0.85, stone: pattern === 'veined' ? 0.42 : 0.88, tile: 0.42, earth: 1 }[kind],
+        });
+        if (special !== 'none') floorMarks(material, shared, kind, special);
+        return material;
+      });
+    };
+  };
+
   const grain = woodTexture({ grain: 1 });
   const perWall = new Map();
   const shared = {
@@ -381,6 +298,6 @@ export function createMaterials() {
     moss: new THREE.MeshStandardMaterial({ roughness: 1 }),
     leaf: new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }),
   };
-  /** All materials, with those of the wall itself made for one wall. */
-  return { of: (id) => remember(perWall, id, () => ({ ...shared, forWall: wallMaterials(id) })) };
+  /** All materials, with those of the wall or floor itself made for that one. */
+  return { of: (id) => remember(perWall, id, () => ({ ...shared, forWall: wallMaterials(id), forFloor: floorMaterials() })) };
 }
