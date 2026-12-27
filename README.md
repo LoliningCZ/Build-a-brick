@@ -1,9 +1,10 @@
 # Builder
 
 A calm building game in a historical and fantasy setting, made with three.js.
-It has a grassy field and a wooden wall you can put doors and windows in.
+It has a grassy field where you draw walls in any direction and put doors and windows in them.
+Walls connect at their ends or partway along each other, and a closed shape becomes a room with a wooden floor.
 Scaling rebuilds them to suit their size: a door becomes a double door and then a gate, and a window gets more panes.
-The wall can be wood, stone or plaster, in many shapes and types, with timber beams in a pattern of your choice
+Every wall can be wood, stone or plaster, in many shapes and types, with timber beams in a pattern of your choice
 and a special finish such as scorched, icy, mossy, overgrown with vines or full of cobwebs. Every special finish is on the outside of the wall and has a "How much" slider.
 
 ## Start
@@ -21,7 +22,9 @@ npm run dev
 
 | Do this | To |
 | --- | --- |
-| Press **+**, choose Door or Window, click the wall | Place it |
+| Press **+**, choose Wall, drag over the grass | Draw a wall, then the next one; Esc or the cross stops |
+| Start or end the drag at another wall | Connect them; the new wall takes over that wall's look |
+| Press **+**, choose Door or Window, click a wall | Place it |
 | Tap a door or window | Open or close it |
 | Hold it for a moment | Select it |
 | Drag it once selected (or keep holding and drag) | Move it |
@@ -29,16 +32,18 @@ npm run dev
 | Press Delete or the bin button | Remove the selected one |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Esc | Stop placing |
-| Hold the wall for a moment | Open its settings on the right |
+| Hold a wall for a moment | Select it and open its settings on the right |
+| Drag a round handle at the end of a selected wall | Move that corner; the floor, doors and windows follow |
 | Drag the field | Turn the camera |
 | Right-drag, or W A S D / arrow keys (Shift is faster) | Move around |
 | Q, E | Turn left or right |
 | Scroll, or pinch | Zoom |
 | Home, or the house button | Back to the building |
 
-On a touch screen, one finger turns the view and two fingers move and zoom.
+On a touch screen, one finger turns the view and two fingers move and zoom. While you draw walls, one finger draws and two fingers move the view.
+With a mouse, the right button still moves the view while you draw.
 
-There is no saving yet: reloading the page starts again with an empty wall.
+There is no saving yet: reloading the page starts again with one empty wall.
 
 ## Files in `src`
 
@@ -47,13 +52,21 @@ There is no saving yet: reloading the page starts again with an empty wall.
 | `main.js` | Starts the game and connects the parts |
 | `model.js` | The building as plain data, with default sizes and margins |
 | `openings.js` | Finds where a door or window fits in the wall |
+| `plane.js` | Distances and directions on the ground |
+| `wall-plan.js` | Where a new wall snaps to, and where it cannot stand |
+| `joints.js` | How walls meet at corners and partway along each other |
+| `rooms.js` | Finds the rooms that walls close in, and which side is outside |
+| `reshape.js` | Moves a corner with everything attached to it |
 | `commands.js` | Every change, with undo and redo |
-| `placement.js` | Mouse and touch: placing, opening, selecting, moving, scaling |
+| `placement.js` | Mouse and touch: drawing walls, placing, opening, selecting, moving, scaling |
 | `handles.js` | The dots for scaling |
+| `markers.js` | The dots, dashed lines and length while you draw or reshape walls |
 | `biome.js` | The land's colours, grass, hills, sky and light, as editable values |
 | `field.js` | Builds the land from a biome |
 | `finishes.js` | Every wall shape, type, beam pattern and special finish, as editable data |
-| `walls.js` | Puts a wall together |
+| `walls.js`, `wall-group.js`, `trim.js` | Put a wall together, stand it in its place and cut its ends to fit |
+| `floors.js` | The plank floor of a room |
+| `building.js` | All walls and floors in the scene |
 | `timber.js`, `masonry.js`, `plaster.js`, `beams.js` | Wooden, stone and plaster walls, and the beam patterns |
 | `moss.js`, `vines.js`, `ice.js`, `cobwebs.js` | What grows or hangs on a wall |
 | `surface.js` | Where the face and the ledge of a wall are |
@@ -66,5 +79,5 @@ There is no saving yet: reloading the page starts again with an empty wall.
 
 ## Other commands
 
-- `npm test` checks that doors and windows never leave the wall or overlap.
+- `npm test` checks that doors and windows never leave their wall or overlap, that rooms and corners close, and that new walls snap where they should.
 - `npm run build` makes a version for hosting, in `dist`.

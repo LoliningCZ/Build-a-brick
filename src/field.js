@@ -1,16 +1,18 @@
 // The land around the building: ground, grass, flowers, sky and sunlight, all built from a biome.
 import * as THREE from 'three';
-import { createRandom } from './random.js';
+import { createFixedRandom } from './random.js';
 
 // Grass fills two squares around the place you look at, dense nearby and thinner further out.
 // They move along with you. Beyond them, the painted ground takes over.
 const GRASS_NEAR = 14;
 const GRASS_FAR = 40;
 const GROUND_RADIUS = 330;
+/** Width of the square in which building keeps the grass away. */
+const BUILT_SIZE = 64;
 
 /** Flat where you build, rolling hills further out. */
 export function groundHeight(x, z, hillHeight) {
-  const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 14, 70);
+  const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 28, 84);
   const waves = Math.sin(x * 0.055 + 1.3) * Math.cos(z * 0.047) + 0.6 * Math.sin(x * 0.021 - z * 0.034);
   return far * hillHeight * (waves * 0.6 + 0.45);
 }
@@ -21,7 +23,7 @@ function groundTexture(biome) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
-  const random = createRandom(4);
+  const random = createFixedRandom(4);
   ctx.fillStyle = biome.ground;
   ctx.fillRect(0, 0, size, size);
   const color = new THREE.Color();
@@ -77,7 +79,7 @@ function tuftGeometry() {
   const position = [];
   const color = [];
   const index = [];
-  const random = createRandom(7);
+  const random = createFixedRandom(7);
   for (let b = 0; b < 4; b++) {
     const angle = (b / 4) * Math.PI * 2 + random();
     const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
@@ -112,19 +114,18 @@ function flowerGeometry() {
 }
 
 /** Plants sway in the wind, stand on the hills, and repeat endlessly around the centre. */
-function plantMaterial(shared, biome, wall, reach, vertexColors) {
+function plantMaterial(shared, biome, reach, vertexColors) {
   const material = new THREE.MeshLambertMaterial({ vertexColors, side: THREE.DoubleSide });
   material.customProgramCacheKey = () => `plant-${reach}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, {
       uWind: { value: biome.wind },
       uHills: { value: biome.hillHeight },
-      uWallEnd: { value: wall.length / 2 + 0.2 },
     });
     // The height must match groundHeight() above.
-    shader.vertexShader = `uniform float uTime; uniform float uWind; uniform float uHills; uniform float uWallEnd; uniform vec2 uCentre;
+    shader.vertexShader = `uniform float uTime; uniform float uWind; uniform float uHills; uniform sampler2D uBuilt; uniform vec2 uCentre;
       float groundHeight(vec2 g) {
-        float far = smoothstep(14.0, 70.0, length(g));
+        float far = smoothstep(28.0, 84.0, length(g));
         float waves = sin(g.x * 0.055 + 1.3) * cos(g.y * 0.047) + 0.6 * sin(g.x * 0.021 - g.y * 0.034);
         return far * uHills * (waves * 0.6 + 0.45);
       }
@@ -134,10 +135,10 @@ function plantMaterial(shared, biome, wall, reach, vertexColors) {
         mat4 placed = instanceMatrix;
         vec2 at = uCentre + mod(placed[3].xz - uCentre + reach, 2.0 * reach) - reach;
         placed[3].xyz = vec3(at.x, groundHeight(at), at.y);
-        // Shrink towards the edge of the square, and leave out the strip where the wall stands.
+        // Shrink towards the edge of the square, and leave out the places that are built on.
         vec2 edge = abs(at - uCentre) / reach;
         float size = 1.0 - smoothstep(0.7, 1.0, max(edge.x, edge.y));
-        if (abs(at.x) < uWallEnd && abs(at.y) < 0.3) size = 0.0;
+        if (texture2D(uBuilt, at / ${BUILT_SIZE.toFixed(1)} + 0.5).r > 0.5) size = 0.0;
         transformed *= vec3(1.0 + distance(cameraPosition.xz, at) * 0.035, 1.0, 1.0 + distance(cameraPosition.xz, at) * 0.035) * size;
         float gust = sin(uTime * 1.6 + at.x * 0.45 + at.y * 0.3) + 0.5 * sin(uTime * 3.1 + at.x * 1.7);
         transformed.xz += vec2(0.11, 0.05) * gust * uWind * position.y * position.y * size;`)
@@ -153,7 +154,7 @@ function plantMaterial(shared, biome, wall, reach, vertexColors) {
 /** Scatters copies over one square of the field. The material repeats that square. */
 function scatter({ geometry, material, reach, amount, colors, seed, place }) {
   const mesh = new THREE.InstancedMesh(geometry, material, amount);
-  const random = createRandom(seed);
+  const random = createFixedRandom(seed);
   const palette = colors.map((c) => new THREE.Color(c));
   const matrix = new THREE.Matrix4();
   const rotation = new THREE.Quaternion();
@@ -205,9 +206,46 @@ function createLight(biome) {
   return [sun, new THREE.HemisphereLight(biome.shadeSky, biome.shadeGround, biome.shadeStrength)];
 }
 
-export function createField(scene, biome, wall) {
+/** A map of the land seen from above: white where walls and floors keep the grass away. */
+function createBuiltMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  const scale = canvas.width / BUILT_SIZE;
+  function draw(walls, rooms) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
+    ctx.fillStyle = ctx.strokeStyle = '#fff';
+    ctx.lineCap = 'square';
+    for (const { points } of rooms) {
+      ctx.beginPath();
+      for (const [x, z] of points) ctx.lineTo(x, z);
+      ctx.fill();
+    }
+    for (const { a, b, thickness } of walls) {
+      ctx.lineWidth = thickness + 0.38;
+      ctx.beginPath();
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+      ctx.stroke();
+    }
+    texture.needsUpdate = true;
+  }
+  return { draw, texture };
+}
+
+export function createField(scene, biome) {
   const group = new THREE.Group();
-  const shared = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() } };
+  const built = createBuiltMap();
+  const shared = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uBuilt: { value: built.texture } };
+  let light = [];
+  let sunDirection = null;
   let hillHeight = 0;
   let sky = null;
   scene.add(group);
@@ -222,17 +260,20 @@ export function createField(scene, biome, wall) {
     });
     group.clear();
     sky = createSky(next);
+    light = createLight(next);
+    sunDirection = new THREE.Vector3(...next.sunDirection);
     group.add(
       sky,
       createGround(next),
-      ...createLight(next),
+      ...light,
+      light[0].target,
       ...[[GRASS_NEAR, 0.28, 1], [GRASS_FAR, 0.72, 3]].map(([reach, share, seed]) => scatter({
-        geometry: tuftGeometry(), material: plantMaterial(shared, next, wall, reach, true), reach,
+        geometry: tuftGeometry(), material: plantMaterial(shared, next, reach, true), reach,
         amount: Math.round(next.grassAmount * share), colors: next.grassColors, seed,
         place: (random) => ({ width: 0.8 + random() * 0.4, height: next.grassHeight * (0.55 + random() * 0.7) }),
       })),
       scatter({
-        geometry: flowerGeometry(), material: plantMaterial(shared, next, wall, GRASS_FAR, false), reach: GRASS_FAR,
+        geometry: flowerGeometry(), material: plantMaterial(shared, next, GRASS_FAR, false), reach: GRASS_FAR,
         amount: next.flowerAmount, colors: next.flowerColors, seed: 2,
         place: (random) => ({ width: 0.8 + random() * 0.6, height: next.grassHeight * (0.9 + random() * 0.5) }),
       }),
@@ -244,6 +285,17 @@ export function createField(scene, biome, wall) {
   return {
     setBiome,
     groundAt: (x, z) => groundHeight(x, z, hillHeight),
+    /** Clears the grass under the building and lets the sun's shadows reach all of it. */
+    setBuilding(walls, rooms, { x, z, radius }) {
+      built.draw(walls, rooms);
+      const [sun] = light;
+      const wide = Math.max(11, radius + 5);
+      Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide * 0.82, bottom: -wide * 0.82, far: 40 + wide * 2 });
+      sun.shadow.camera.updateProjectionMatrix();
+      const away = Math.max(1, wide / 11);
+      sun.position.copy(sunDirection).multiplyScalar(away).add({ x, y: 0, z });
+      sun.target.position.set(x, 0, z);
+    },
     /** centre is the place to keep covered with grass. */
     update(seconds, centre) {
       shared.uTime.value = seconds;

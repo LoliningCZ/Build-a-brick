@@ -19,7 +19,7 @@ function assertInside(wall) {
 }
 
 test('pointing past any edge still gives a spot inside the wall', () => {
-  const { wall } = createModel();
+  const [wall] = createModel().walls;
   for (const type of ['door', 'window']) {
     for (const [x, y] of [[-5, -5], [0, 0], [8, 3], [20, 20], [4, 1.5]]) {
       assertInside({ ...wall, openings: [{ type, ...findSpot(wall, type, x, y) }] });
@@ -37,9 +37,9 @@ test('random placing, moving and scaling never overlaps or leaves the wall', () 
       const edges = { [random() < 0.5 ? 'left' : 'right']: random() < 0.7, [random() < 0.5 ? 'top' : 'bottom']: random() < 0.7 };
       const id = 1 + Math.floor(random() * model.nextId);
       if (random() < 0.4) commands.resizeOpening(id, edges, x, y);
-      else if (random() < 0.5) commands.addOpening(random() < 0.4 ? 'door' : 'window', x, y);
+      else if (random() < 0.5) commands.addOpening(1, random() < 0.4 ? 'door' : 'window', x, y);
       else commands.moveOpening(id, x, y);
-      assertInside(model.wall);
+      assertInside(model.walls[0]);
     }
   }
 });
@@ -47,8 +47,8 @@ test('random placing, moving and scaling never overlaps or leaves the wall', () 
 test('width and height scale separately, up to the whole wall', () => {
   const model = createModel();
   const commands = createCommands(model, () => {});
-  const id = commands.addOpening('door', 4, 1);
-  const [door] = model.wall.openings;
+  const id = commands.addOpening(1, 'door', 4, 1);
+  const [door] = model.walls[0].openings;
   commands.resizeOpening(id, { right: true }, 99, 0);
   assert.equal(door.height, 2.1);
   commands.resizeOpening(id, { left: true, top: true }, -99, 99);
@@ -61,22 +61,22 @@ test('width and height scale separately, up to the whole wall', () => {
 test('a full wall refuses another door', () => {
   const model = createModel();
   const commands = createCommands(model, () => {});
-  for (let i = 0; i < 20; i++) commands.addOpening('door', 0, 0);
-  const count = model.wall.openings.length;
-  assert.equal(commands.addOpening('door', 4, 1), null);
-  assert.equal(model.wall.openings.length, count);
+  for (let i = 0; i < 20; i++) commands.addOpening(1, 'door', 0, 0);
+  const count = model.walls[0].openings.length;
+  assert.equal(commands.addOpening(1, 'door', 4, 1), null);
+  assert.equal(model.walls[0].openings.length, count);
 });
 
 test('undo and redo', () => {
   const model = createModel();
   const commands = createCommands(model, () => {});
-  const id = commands.addOpening('window', 4, 1.5);
+  const id = commands.addOpening(1, 'window', 4, 1.5);
   commands.moveOpening(id, 2, 1.5);
   const moved = JSON.stringify(model);
   commands.undo();
-  assert.equal(model.wall.openings[0].x, 4 - 0.6);
+  assert.equal(model.walls[0].openings[0].x, 4 - 0.6);
   commands.undo();
-  assert.equal(model.wall.openings.length, 0);
+  assert.equal(model.walls[0].openings.length, 0);
   commands.redo();
   commands.redo();
   assert.equal(JSON.stringify(model), moved);

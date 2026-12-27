@@ -22,16 +22,16 @@ function collides(a, b) {
 
 /**
  * Finds the free position closest to where the user points.
- * centreX and centreY are the wanted centre. Returns null when the wall has no room left.
+ * centreX and centreY are the wanted centre. touches are places where other walls stand against this one. Returns null when the wall has no room left.
  */
-export function findSpot(wall, type, centreX, centreY, { ignoreId = null, size = OPENING_TYPES[type] } = {}) {
+export function findSpot(wall, type, centreX, centreY, { ignoreId = null, size = OPENING_TYPES[type], touches = [] } = {}) {
   const { width, height } = size;
   const { minX, maxX, minY, maxY } = limits(wall, type, size);
   if (maxX < minX || maxY < minY || (OPENING_TYPES[type].onFloor && height > wall.height - MARGIN.top)) return null;
 
   const wantX = centreX - width / 2;
   const wantY = centreY - height / 2;
-  const others = wall.openings.filter((o) => o.id !== ignoreId);
+  const others = [...wall.openings.filter((o) => o.id !== ignoreId), ...touches];
 
   // The nearest free spot is either the wanted one or flush against a limit or a neighbour.
   const xs = [wantX];
@@ -66,9 +66,9 @@ export function findSpot(wall, type, centreX, centreY, { ignoreId = null, size =
  * edges is for example { right: true, top: true }. Width and height are independent.
  * The result stays inside the wall and stops in front of other openings.
  */
-export function resizeSpot(wall, opening, edges, x, y) {
+export function resizeSpot(wall, opening, edges, x, y, touches = []) {
   const { minWidth, minHeight, onFloor } = OPENING_TYPES[opening.type];
-  const others = wall.openings.filter((o) => o.id !== opening.id);
+  const others = [...wall.openings.filter((o) => o.id !== opening.id), ...touches];
   let left = opening.x;
   let right = opening.x + opening.width;
   let bottom = opening.y;

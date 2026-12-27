@@ -1,7 +1,7 @@
 // Materials drawn in code, so the project needs no image files yet.
 import * as THREE from 'three';
 import { describe, strength } from './finishes.js';
-import { createRandom } from './random.js';
+import { createFixedRandom } from './random.js';
 
 const SIZE = 512;
 
@@ -11,7 +11,7 @@ function makeTexture(base, draw) {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, SIZE, SIZE);
-  draw(ctx, createRandom(11));
+  draw(ctx, createFixedRandom(11));
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -66,7 +66,7 @@ function silkTexture() {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [wide, high];
   const ctx = canvas.getContext('2d');
-  const random = createRandom(81);
+  const random = createFixedRandom(81);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, wide, high);
   const silk = (strength) => `rgba(255,255,255,${strength})`;
@@ -295,7 +295,7 @@ const FALLEN_PLASTER = `
     if (loose > 0.605) discard;
     rgb *= 1.0 + 0.25 * smoothstep(0.592, 0.602, loose) - 0.12 * smoothstep(0.55, 0.59, loose);`;
 
-function addMarks(material, much, { special, material: base, shape }) {
+function addMarks(material, much, shift, { special, material: base, shape }) {
   const wood = base === 'wood';
   const exposed = shape === 'exposed';
   const cracks = CRACK_SIZES[special]?.[wood ? 'wood' : 'other'];
@@ -305,15 +305,16 @@ function addMarks(material, much, { special, material: base, shape }) {
     : '';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.MUCH = much;
+    shader.uniforms.SHIFT = shift;
     shader.vertexShader = `varying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position;\nvWorldPlace = (modelMatrix * vec4(position, 1.0)).xyz;\nvGrain = uv;');
-    shader.fragmentShader = `varying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n#define WOOD ${wood}\nuniform float MUCH;\n${HELPERS}\n${crackCode}\n${shader.fragmentShader}`
+    shader.fragmentShader = `varying vec3 vPlace;\nvarying vec3 vWorldPlace;\nvarying vec2 vGrain;\n#define WOOD ${wood}\nuniform float MUCH;\nuniform float SHIFT;\n${HELPERS}\n${crackCode}\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `#include <map_fragment>
         float light = 0.35 + 0.65 * smoothstep(0.1, 0.85, dot(diffuseColor.rgb, vec3(0.333)));`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 glow = vec3(0.0); float rough = roughness; float groove = 0.0; vec3 grooveFacing = vec3(0.0);
         {
-          vec3 p = vPlace; vec3 rgb = diffuseColor.rgb;
+          vec3 p = vPlace + vec3(SHIFT, 0.0, 0.0); vec3 rgb = diffuseColor.rgb;
           ${exposed ? FALLEN_PLASTER : ''}
           vec3 clean = rgb;
           ${MARKS[special] ?? ''}
@@ -333,35 +334,40 @@ function addMarks(material, much, { special, material: base, shape }) {
 
 export function createMaterials() {
   const textures = new Map();
-  const walls = new Map();
-  // Where the slider of the special finish stands. All marks read it, so moving it needs no new materials.
-  const much = { value: 1 };
   const remember = (map, key, make) => {
     if (!map.has(key)) map.set(key, make());
     return map.get(key);
   };
 
-  /** The material for a wall finish, made the first time it is used. */
-  function forWall(finish) {
-    if ('amount' in finish) much.value = strength(finish);
-    const { type } = describe(finish);
-    const isStone = finish.material === 'stone';
-    const isPlaster = finish.material === 'plaster';
-    const texture = remember(textures, isPlaster ? finish.shape : isStone ? type.pattern : `${type.grain}-${type.flecks}`,
-      () => (isPlaster ? plasterTexture(finish.shape) : isStone ? stoneTexture(type.pattern) : woodTexture(type)));
-    return remember(walls, [finish.material, type.id, finish.special, finish.shape].join(), () => {
-      const material = new THREE.MeshStandardMaterial({
-        map: texture, bumpMap: texture, bumpScale: isPlaster ? 2 : isStone ? 1.6 : 1.2, vertexColors: true,
-        roughness: type.pattern === 'veined' ? 0.45 : isPlaster ? 0.96 : 0.88,
+  /** Makes the materials of one wall. Every wall has its own slider position and its own pattern of marks. */
+  const wallMaterials = (id) => {
+    const walls = new Map();
+    // Where the slider of the special finish stands. All marks read it, so moving it needs no new materials.
+    const much = { value: 1 };
+    const shift = { value: ((id - 1) * 13.7) % 97 };
+
+    /** The material for a wall finish, made the first time it is used. */
+    return function forWall(finish) {
+      if ('amount' in finish) much.value = strength(finish);
+      const { type } = describe(finish);
+      const isStone = finish.material === 'stone';
+      const isPlaster = finish.material === 'plaster';
+      const texture = remember(textures, isPlaster ? finish.shape : isStone ? type.pattern : `${type.grain}-${type.flecks}`,
+        () => (isPlaster ? plasterTexture(finish.shape) : isStone ? stoneTexture(type.pattern) : woodTexture(type)));
+      return remember(walls, [finish.material, type.id, finish.special, finish.shape].join(), () => {
+        const material = new THREE.MeshStandardMaterial({
+          map: texture, bumpMap: texture, bumpScale: isPlaster ? 2 : isStone ? 1.6 : 1.2, vertexColors: true,
+          roughness: type.pattern === 'veined' ? 0.45 : isPlaster ? 0.96 : 0.88,
+        });
+        if (MARKS[finish.special] || finish.shape === 'exposed') addMarks(material, much, shift, finish);
+        return material;
       });
-      if (MARKS[finish.special] || finish.shape === 'exposed') addMarks(material, much, finish);
-      return material;
-    });
-  }
+    };
+  };
 
   const grain = woodTexture({ grain: 1 });
-  return {
-    forWall,
+  const perWall = new Map();
+  const shared = {
     wood: new THREE.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 1.2, vertexColors: true, roughness: 0.85 }),
     iron: new THREE.MeshStandardMaterial({ color: '#2f2d2c', roughness: 0.5, metalness: 0.6 }),
     glass: new THREE.MeshStandardMaterial({
@@ -375,4 +381,6 @@ export function createMaterials() {
     moss: new THREE.MeshStandardMaterial({ roughness: 1 }),
     leaf: new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }),
   };
+  /** All materials, with those of the wall itself made for one wall. */
+  return { of: (id) => remember(perWall, id, () => ({ ...shared, forWall: wallMaterials(id) })) };
 }

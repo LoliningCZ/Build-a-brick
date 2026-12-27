@@ -1,6 +1,9 @@
 // Every change to the building goes through here, which is what makes undo and redo work.
-import { applyFinish } from './model.js';
+import { touchesOn } from './joints.js';
+import { applyFinish, createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
+import { reshape } from './reshape.js';
+import { faceOutwards } from './rooms.js';
 
 export function createCommands(model, onChange) {
   const past = [];
@@ -19,6 +22,11 @@ export function createCommands(model, onChange) {
     }
     beforeTrying = null;
   }
+
+  const locate = (openingId) => {
+    const wall = wallOfOpening(model, openingId);
+    return [wall, wall?.openings.find((o) => o.id === openingId)];
+  };
 
   function change(edit) {
     keep();
@@ -42,31 +50,51 @@ export function createCommands(model, onChange) {
 
   return {
     /** Adds a door or window near the given point. Returns its id, or null when there is no room. */
-    addOpening: (type, x, y) => change(() => {
-      const spot = findSpot(model.wall, type, x, y);
+    addOpening: (wallId, type, x, y) => change(() => {
+      const wall = findWall(model, wallId);
+      const spot = wall && findSpot(wall, type, x, y, { touches: touchesOn(wall, model.walls) });
       if (!spot) return null;
       const id = model.nextId++;
-      model.wall.openings.push({ id, type, ...spot });
+      wall.openings.push({ id, type, ...spot });
       return id;
     }),
     moveOpening: (id, x, y) => change(() => {
-      const opening = model.wall.openings.find((o) => o.id === id);
-      const spot = opening && findSpot(model.wall, opening.type, x, y, { ignoreId: id, size: opening });
+      const [wall, opening] = locate(id);
+      const spot = opening && findSpot(wall, opening.type, x, y, { ignoreId: id, size: opening, touches: touchesOn(wall, model.walls) });
       if (spot) Object.assign(opening, spot);
     }),
     resizeOpening: (id, edges, x, y) => change(() => {
-      const opening = model.wall.openings.find((o) => o.id === id);
-      if (opening) Object.assign(opening, resizeSpot(model.wall, opening, edges, x, y));
+      const [wall, opening] = locate(id);
+      if (opening) Object.assign(opening, resizeSpot(wall, opening, edges, x, y, touchesOn(wall, model.walls)));
     }),
     removeOpening: (id) => change(() => {
-      model.wall.openings = model.wall.openings.filter((o) => o.id !== id);
+      const [wall] = locate(id);
+      if (wall) wall.openings = wall.openings.filter((o) => o.id !== id);
     }),
-    /** Changes the wall's material, shape, type or special finish. */
-    setFinish: (finish) => change(() => applyFinish(model.wall, { ...finish })),
+    /** Builds a wall from a to b, with the look of another one if given. Returns its id. */
+    addWall: (a, b, like) => change(() => {
+      const id = model.nextId++;
+      model.walls.push(createWall(id, a, b, like?.finish, like?.height));
+      faceOutwards(model.walls);
+      return id;
+    }),
+    /** Moves a corner, with all walls that meet there. Does nothing when they would not fit. */
+    moveCorner: (from, to) => change(() => {
+      const { walls, problem } = reshape(model.walls, from, to);
+      if (problem) return;
+      model.walls = walls;
+      faceOutwards(model.walls);
+    }),
+    removeWall: (id) => change(() => {
+      model.walls = model.walls.filter((w) => w.id !== id);
+      faceOutwards(model.walls);
+    }),
+    /** Changes a wall's material, shape, type or special finish. */
+    setFinish: (wallId, finish) => change(() => applyFinish(findWall(model, wallId), { ...finish })),
     /** Shows a finish right away while a slider moves. keepFinish makes it a single step for undo. */
-    tryFinish: (finish) => {
+    tryFinish: (wallId, finish) => {
       beforeTrying ??= snapshot();
-      applyFinish(model.wall, { ...finish });
+      applyFinish(findWall(model, wallId), { ...finish });
       onChange();
     },
     keepFinish: () => {

@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const EYE = 1.35;
 const REACH = 70;
-const HOME = { camera: [-4.2, 3.1, 11], target: [0, EYE, 0] };
+const HOME = { camera: [-4.2, 3.1, 11] };
 const KEYS = {
   KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
@@ -32,9 +32,15 @@ export function createCamera(canvas, groundAt) {
   });
   addEventListener('blur', () => held.clear());
 
+  let home = { x: 0, z: 0, radius: 0 };
+  /** Where the building is, for the way back to it. */
+  function setHome(place) {
+    home = place;
+  }
   function goHome() {
-    camera.position.set(...HOME.camera);
-    controls.target.set(...HOME.target);
+    const away = Math.max(1, home.radius / 4.6);
+    controls.target.set(home.x, EYE, home.z);
+    camera.position.set(home.x + HOME.camera[0] * away, HOME.camera[1] * away ** 1.4, home.z + HOME.camera[2] * away);
   }
   goHome();
 
@@ -81,5 +87,5 @@ export function createCamera(canvas, groundAt) {
     camera.position.y = Math.max(camera.position.y, groundAt(camera.position.x, camera.position.z) + 0.45);
   }
 
-  return { camera, controls, goHome, update };
+  return { camera, controls, goHome, setHome, update };
 }

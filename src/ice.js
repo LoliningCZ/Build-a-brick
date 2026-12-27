@@ -47,6 +47,8 @@ export function buildIce(wall, materials) {
     const fits = Math.min(long, roomBelow(openings, x, top.y));
     if (fits < 0.07) return;
     const icicle = new THREE.Mesh(shapes[shape], materials.ice);
+    // Icicles share their shapes, so at a corner they stay whole or go.
+    icicle.userData.whole = true;
     const wide = 0.016 + fits * 0.062;
     icicle.scale.set(wide, fits, wide);
     icicle.position.set(x - length / 2, top.y + 0.004, top.out - wide - 0.004);

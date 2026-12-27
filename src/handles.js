@@ -1,5 +1,6 @@
 // The dots around a selected door or window that scale it.
 import * as THREE from 'three';
+import { standOn } from './wall-group.js';
 
 const EDGES = [
   { left: true }, { right: true }, { top: true }, { bottom: true },
@@ -23,19 +24,26 @@ function dotTexture() {
 
 export function createHandles(scene, camera, canvas) {
   const material = new THREE.SpriteMaterial({ map: dotTexture(), depthTest: false, fog: false });
+  // Lies on the wall, so the dots can be placed in the wall's own measures.
+  const frame = new THREE.Group();
+  scene.add(frame);
+  const local = new THREE.Vector3();
+  const world = new THREE.Vector3();
   const dots = EDGES.map((edges) => {
     const sprite = new THREE.Sprite(material);
     sprite.renderOrder = 10;
     sprite.visible = false;
-    scene.add(sprite);
+    frame.add(sprite);
     return { edges, sprite };
   });
   let shown = null;
   let depth = 0;
+  let side = 1;
 
   /** Shows the dots on an opening, or hides them when opening is null. */
   function show(opening, wall) {
     shown = opening;
+    if (opening) standOn(frame, wall);
     for (const { edges, sprite } of dots) {
       // A door stands on the ground, so it has no lower dots.
       sprite.visible = Boolean(opening) && !(edges.bottom && opening.type === 'door');
@@ -51,17 +59,18 @@ export function createHandles(scene, camera, canvas) {
   /** Keeps the dots on the side of the wall you look at, and the same size on screen. */
   function update() {
     if (!shown) return;
+    side = Math.sign(frame.worldToLocal(local.copy(camera.position)).z) || 1;
     const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas.clientHeight;
     for (const { sprite } of dots) {
-      sprite.position.z = (Math.sign(camera.position.z) || 1) * depth;
-      sprite.scale.setScalar(sprite.position.distanceTo(camera.position) * perPixel * 22);
+      sprite.position.z = side * depth;
+      sprite.scale.setScalar(sprite.getWorldPosition(world).distanceTo(camera.position) * perPixel * 22);
     }
   }
 
   const screen = new THREE.Vector3();
   function onScreen({ sprite }) {
     const box = canvas.getBoundingClientRect();
-    screen.copy(sprite.position).project(camera);
+    sprite.getWorldPosition(screen).project(camera);
     return { x: box.left + ((screen.x + 1) / 2) * box.width, y: box.top + ((1 - screen.y) / 2) * box.height };
   }
 
@@ -85,7 +94,7 @@ export function createHandles(scene, camera, canvas) {
   function cursorFor(edges) {
     if (!edges.left && !edges.right) return 'ns-resize';
     if (!edges.top && !edges.bottom) return 'ew-resize';
-    const fromBehind = camera.position.z < 0;
+    const fromBehind = side < 0;
     return Boolean(edges.left) === Boolean(edges.top) !== fromBehind ? 'nwse-resize' : 'nesw-resize';
   }
 

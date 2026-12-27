@@ -1,7 +1,7 @@
 // Stone walls: cut blocks and bricks, natural stones, or panels, with strong corners and a row of cap stones.
 import { fade, strength } from './finishes.js';
 import { area, clipToRectangle, irregularCells, soften } from './polygons.js';
-import { createRandom } from './random.js';
+import { createRandom, currentSalt } from './random.js';
 
 const JOINT = 0.012;
 const SIZES = {
@@ -19,7 +19,9 @@ const cellCache = new Map();
 
 /** The stones stay the same while you move doors around, so their outlines are worked out only once. */
 function naturalCells(shape, region) {
-  const key = [shape, ...region].join();
+  const key = [shape, currentSalt(), ...region].join();
+  // Walls that change length would fill this up.
+  if (cellCache.size > 60) cellCache.clear();
   if (!cellCache.has(key)) cellCache.set(key, irregularCells(region, NATURAL[shape], createRandom(17)));
   return cellCache.get(key);
 }

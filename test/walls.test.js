@@ -16,7 +16,7 @@ const openings = [
 
 /** Checks every point of every wall part, apart from doors, windows, moss and ice. */
 function checkWall(finish, name) {
-  const { wall } = createModel();
+  const [wall] = createModel().walls;
   wall.openings = openings;
   applyFinish(wall, finish);
   const parts = buildWall(wall, materials).children.filter((o) => o.isMesh);
@@ -58,28 +58,28 @@ test('every special finish works from very little to the most', () => {
 test('moving the slider is a single step for undo', () => {
   const model = createModel();
   const commands = createCommands(model, () => {});
-  commands.setFinish({ ...model.wall.finish, special: 'vines' });
-  for (const amount of [0.55, 0.7, 0.9]) commands.tryFinish({ ...model.wall.finish, amount });
+  commands.setFinish(1, { ...model.walls[0].finish, special: 'vines' });
+  for (const amount of [0.55, 0.7, 0.9]) commands.tryFinish(1, { ...model.walls[0].finish, amount });
   commands.keepFinish();
-  assert.equal(model.wall.finish.amount, 0.9);
+  assert.equal(model.walls[0].finish.amount, 0.9);
   commands.undo();
-  assert.equal(model.wall.finish.amount, 0.5);
+  assert.equal(model.walls[0].finish.amount, 0.5);
   commands.redo();
-  assert.equal(model.wall.finish.amount, 0.9);
+  assert.equal(model.walls[0].finish.amount, 0.9);
 });
 
-test('on a wall without posts, cobwebs only end right under the ledge', () => {
+test('on a wall without posts, cobwebs only end at the ledge or on the ground', () => {
   const web = new MeshBasicMaterial();
   for (const material of ['stone', 'plaster']) {
     for (const amount of [0.05, 0.5, 1]) {
-      const { wall } = createModel();
+      const [wall] = createModel().walls;
       applyFinish(wall, { ...defaultFinish(material), beams: 'none', special: 'cobwebs', amount });
       const webs = [];
       buildWall(wall, { ...materials, web }).traverse((o) => o.material === web && webs.push(o.geometry.attributes.position));
       assert.ok(webs.length, `${material} ${amount}`);
       for (const p of webs) {
         const points = Array.from({ length: p.count }, (_, i) => [p.getX(i), p.getY(i)]).sort((a, b) => a[0] - b[0]);
-        for (const [, y] of [points[0], points.at(-1)]) assert.ok(y > ledge(wall).y - 0.02, `${material} ${amount}: hangs in the air`);
+        for (const [, y] of [points[0], points.at(-1)]) assert.ok(y > ledge(wall).y - 0.02 || y < 0.03, `${material} ${amount}: hangs in the air`);
       }
     }
   }
@@ -89,7 +89,7 @@ test('special finishes stay on the outside of the wall', () => {
   const marked = new MeshBasicMaterial();
   for (const material of ['wood', 'stone', 'plaster']) {
     const build = (special) => {
-      const { wall } = createModel();
+      const [wall] = createModel().walls;
       wall.openings = openings;
       applyFinish(wall, { ...defaultFinish(material), special, amount: 1 });
       const built = buildWall(wall, { ...materials, web: marked, ice: marked });
@@ -147,7 +147,7 @@ function leftEnd(wall) {
 test('moss, vines and stones stay where they are when a window moves elsewhere', () => {
   for (const [material, { shapes }] of Object.entries(FINISHES)) {
     for (const { id } of shapes) {
-      const { wall } = createModel();
+      const [wall] = createModel().walls;
       for (const [special, amount] of [['vines', 0.5], ['mossy', 0.5], ...(id === shapes[0].id ? [['vines', 1], ['mossy', 1], ['icy', 1]] : [])]) {
         applyFinish(wall, { ...defaultFinish(material), shape: id, special, amount });
         const at = (x) => leftEnd({ ...wall, openings: [{ id: 1, type: 'window', x, y: 1, width: 1.2, height: 1.3 }] });
@@ -161,7 +161,7 @@ test('moss, vines and stones stay where they are when a window moves elsewhere',
 });
 
 test('moss and vines grow on the outside only, and vines hang over a window', () => {
-  const { wall } = createModel();
+  const [wall] = createModel().walls;
   applyFinish(wall, { ...defaultFinish('stone'), special: 'vines' });
   wall.openings = [{ id: 1, type: 'window', x: 3, y: 0.9, width: 2, height: 1.2 }];
   let overWindow = 0;
@@ -182,12 +182,12 @@ test('moss and vines grow on the outside only, and vines hang over a window', ()
 test('changing the finish can be undone and keeps doors and windows', () => {
   const model = createModel();
   const commands = createCommands(model, () => {});
-  commands.addOpening('window', 4, 1.5);
+  commands.addOpening(1, 'window', 4, 1.5);
   const before = JSON.stringify(model);
-  commands.setFinish({ ...defaultFinish('stone'), special: 'icy' });
-  assert.equal(model.wall.finish.material, 'stone');
-  assert.ok(model.wall.thickness > 0.3);
-  assert.equal(model.wall.openings.length, 1);
+  commands.setFinish(1, { ...defaultFinish('stone'), special: 'icy' });
+  assert.equal(model.walls[0].finish.material, 'stone');
+  assert.ok(model.walls[0].thickness > 0.3);
+  assert.equal(model.walls[0].openings.length, 1);
   commands.undo();
   assert.equal(JSON.stringify(model), before);
 });

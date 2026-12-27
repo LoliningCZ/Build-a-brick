@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Copies, smooth } from './copies.js';
 import { strength } from './finishes.js';
 import { createNoise } from './noise.js';
-import { createRandom } from './random.js';
+import { createRandom, currentSalt } from './random.js';
 import { faceAt, ledge, onOpening } from './surface.js';
 
 const LEAF_COLORS = ['#5d7d2c', '#6f9136', '#86a645', '#4d6b27', '#9ab655'].map((c) => new THREE.Color(c));
@@ -310,7 +310,7 @@ export function buildVines(wall, seams, materials) {
     });
   }
 
-  const key = JSON.stringify([finish, length, height, wall.thickness]);
+  const key = JSON.stringify([currentSalt(), finish, length, height, wall.thickness]);
   if (grown.key !== key) {
     grown = { key, leaves: new Copies(), cushions: new Copies(), ivy: new Copies(28000) };
     growInSeams(grown.leaves, grown.cushions);

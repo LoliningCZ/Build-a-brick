@@ -7,7 +7,7 @@ import { createView } from './view3d.js';
 
 const canvas = document.getElementById('scene');
 const model = createModel();
-const view = createView(canvas, model.wall, BIOMES.meadow);
+const view = createView(canvas, BIOMES.meadow);
 const commands = createCommands(model, () => placement.refresh());
 const ui = createUi({ model, commands, getPlacement: () => placement, goHome: view.goHome });
 const placement = createPlacement({ canvas, model, commands, view, onUpdate: (state) => ui.update(state) });

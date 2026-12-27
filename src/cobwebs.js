@@ -1,6 +1,6 @@
 // A few old cobwebs: silky sheets of fine threads stretched across a corner, with some loose strands.
 // A web only hangs where it has something to hold on to: in the angle between a post and the ledge, in the
-// corner of a frame, or along the ledge, from its lip to the wall behind it.
+// corner of a frame, along the ledge, from its lip to the wall behind it, or from the wall down to the ground.
 // All of them are on the outside of the wall.
 import * as THREE from 'three';
 import { beamLines } from './beams.js';
@@ -127,7 +127,7 @@ export function buildCobwebs(wall, materials, structure) {
     const ties = 3 + Math.round(random());
     const drop = (s) => {
       const whole = Math.min(1, s < lean ? s / lean : (1 - s) / (1 - lean)) ** 0.7;
-      return high * whole * (0.74 + 0.26 * Math.abs(Math.cos(s * Math.PI * ties + wave))) + 0.004;
+      return high * whole * (1 - 0.34 * Math.abs(Math.sin(s * Math.PI * ties + wave)) ** 0.8) + 0.004;
     };
     const point = (s, t) => {
       const x = from + wide * s - length / 2;
@@ -192,6 +192,56 @@ export function buildCobwebs(wall, materials, structure) {
     sheet([x - length / 2, top.y - 0.002, face], [dir * across, 0, lip - face], [0, -down, 0], [0, 0, 0.05], seed);
   };
 
+  /** Silk at the foot of the wall: it is tied to the wall at the top and spreads out onto the ground. */
+  const footWeb = (middle, wide, most, seed) => {
+    const random = createRandom(seed);
+    const from = Math.max(0.02, Math.min(length - 0.02 - wide, middle - wide / 2));
+    let high = most;
+    for (const o of openings) {
+      if (o.x - 0.07 > from + wide || o.x + o.width + 0.07 < from) continue;
+      // Below a window it stays lower; in front of a door it would be in the way.
+      high = Math.min(high, o.y - 0.12);
+    }
+    if (high < 0.2) return;
+    const columns = Math.round(wide / 0.03);
+    const [wave, ties, lean] = [random() * 6, 2 + Math.round(random() * 2), 0.3 + random() * 0.4];
+    const reach = 0.16 + random() * 0.14;
+    const point = (s, t) => {
+      const whole = Math.min(1, s < lean ? s / lean : (1 - s) / (1 - lean)) ** 0.5;
+      const up = high * whole * (1 - 0.5 * Math.abs(Math.sin(s * Math.PI * ties + wave)) ** 0.8) * (0.85 + 0.15 * Math.sin(s * 8 + wave * 3)) + 0.01;
+      const x = from + wide * s - length / 2;
+      // Pulled in towards the angle between the wall and the ground.
+      const [ground, tied] = [(1 - t) ** 2 + t * (1 - t) * 0.5, t ** 2 + t * (1 - t) * 0.5];
+      const y = 0.005 + up * tied;
+      return [x, y, surface(x, y, thickness) + reach * (0.3 + 0.7 * whole) * ground];
+    };
+    for (let layer = 0; layer < (much > 1.1 ? 3 : 2); layer++) {
+      const [position, uv, index] = [[], [], []];
+      for (let j = 0; j <= ALONG; j++) {
+        for (let i = 0; i <= columns; i++) {
+          const [s, t] = [i / columns, j / ALONG];
+          const [x, y, z] = point(s, t * (1 - layer * 0.14));
+          position.push(x, y, z + layer * 0.003);
+          uv.push(((seed * 0.37 + layer * 0.41) % 1) + s * wide * 1.4, 0.4 + 0.6 * t);
+          if (i < columns && j < ALONG) {
+            const at = j * (columns + 1) + i;
+            index.push(at, at + 1, at + columns + 2, at, at + columns + 2, at + columns + 1);
+          }
+        }
+      }
+      addSilk(position, uv, index);
+    }
+    for (let i = 0; i < 5; i++) strand(point(0.05 + random() * 0.9, 0), point(0.15 + random() * 0.7, 1), 0, random);
+  };
+
+  /** A web between a post and the sill at the foot of the wall. */
+  const postFoot = (post, dir, wide, high, seed) => {
+    const x = post.x + dir * post.half;
+    if (onOpening(openings, x + dir * wide * 0.5, 0.2, wide * 0.5) || onOpening(openings, x + dir * 0.1, high * 0.8, 0.1)) return;
+    const face = thickness / 2 + (beams ? 0.062 : 0.046);
+    sheet([x - length / 2, 0.02, face], [dir * wide, 0, 0.02], [0, high, 0], [0, 0, 0.03], seed);
+  };
+
   /** A torn veil that hangs from the ledge onto the frame of a door or window below it. */
   const veil = ({ x, y, width, height }, seed) => {
     const random = createRandom(seed);
@@ -228,6 +278,8 @@ export function buildCobwebs(wall, materials, structure) {
     const ends = [posts.reduce((a, b) => (b.x < a.x ? b : a)), posts.reduce((a, b) => (b.x > a.x ? b : a))];
     postWeb(ends[0], 1, 0.95 * scale, 0.72 * scale, 11);
     if (much >= 0.35) postWeb(ends[1], -1, 0.8 * scale, 0.6 * scale, 23);
+    if (much >= 0.2) postFoot(ends[1], -1, 0.75 * scale, 0.72 * scale, 27);
+    if (much >= 0.5) postFoot(ends[0], 1, 0.65 * scale, 0.6 * scale, 29);
   }
   const count = Math.max(1, Math.round(length / 0.72));
   // Neighbours are far apart in the order in which they appear.
@@ -243,6 +295,18 @@ export function buildCobwebs(wall, materials, structure) {
     const post = beams && posts.find((p) => p.x > 0.3 && p.x < length - 0.3 && Math.abs(p.x - middle) < 0.36);
     if (post) postWeb(post, i % 2 ? 1 : -1, wide * 0.8, high * 1.5, 40 + i * 12);
     else hangingWeb(middle, top.y, top.out, wide, high, 40 + i * 12);
+  }
+
+  // The same along the ground, where the first web comes a little later.
+  const places = Math.max(1, Math.round(length / 0.95));
+  const later = Array.from({ length: places }, (_, i) => i).sort((a, b) => ((a * 0.618 + 0.75) % 1) - ((b * 0.618 + 0.75) % 1));
+  for (let i = 0; i < places; i++) {
+    const random = createRandom(700 + i);
+    const [move, size, tall] = [random() - 0.5, random(), random()];
+    const needed = 0.1 + (1.4 * later.indexOf(i)) / places;
+    if (much < needed) continue;
+    const young = 0.8 + 0.2 * Math.min(1, (much - needed) / 0.5);
+    footWeb(((i + 0.5 + move * 0.5) / places) * length, (0.8 + size * 0.5) * scale * young, (0.44 + tall * 0.22) * scale * young, 81 + i * 12);
   }
 
   openings.forEach((opening, i) => {

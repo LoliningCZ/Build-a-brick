@@ -1,6 +1,7 @@
 // The settings on the right for what the wall is made of. Built from the lists in finishes.js.
 import { beamLines } from './beams.js';
 import { BEAMS, FINISHES, defaultFinish } from './finishes.js';
+import { findWall } from './model.js';
 
 const SHAPE_ICONS = {
   vertical: 'M4 4h40v28H4zM12 4v28M20 4v28M28 4v28M36 4v28',
@@ -51,6 +52,8 @@ export function createWallPanel({ model, commands, onClose }) {
   const amounts = {};
   let shown = '';
   let tab = 'shape';
+  let wallId = null;
+  const finishNow = () => findWall(model, wallId).finish;
 
   function option(key, { id, name, tints, color }, finish) {
     const path = key === 'shape' ? SHAPE_ICONS[id] : key === 'beams' ? beamIcon(id) : null;
@@ -100,7 +103,7 @@ export function createWallPanel({ model, commands, onClose }) {
   const tryAmount = (input) => {
     cancelAnimationFrame(waiting);
     waiting = 0;
-    commands.tryFinish({ ...model.wall.finish, amount: input.value / 100 });
+    commands.tryFinish(wallId, { ...finishNow(), amount: input.value / 100 });
   };
   panel.addEventListener('input', ({ target }) => {
     if (target.type !== 'range') return;
@@ -110,7 +113,7 @@ export function createWallPanel({ model, commands, onClose }) {
   panel.addEventListener('change', ({ target }) => {
     if (target.type !== 'range') return;
     tryAmount(target);
-    amounts[model.wall.finish.special] = model.wall.finish.amount;
+    amounts[finishNow().special] = finishNow().amount;
     commands.keepFinish();
   });
 
@@ -123,31 +126,40 @@ export function createWallPanel({ model, commands, onClose }) {
     }
     if (button.dataset.tab) {
       tab = button.dataset.tab;
-      render(model.wall.finish);
+      render(finishNow());
       panel.querySelector(`[data-tab="${tab}"]`).focus();
       return;
     }
     const { key, value } = button.dataset;
-    const { finish } = model.wall;
+    const finish = finishNow();
     if (finish[key] === value) return;
     lastChoice[finish.material] = finish;
     if (key === 'material') {
-      commands.setFinish({ ...(lastChoice[value] ?? defaultFinish(value)), special: finish.special, amount: finish.amount });
+      commands.setFinish(wallId, { ...(lastChoice[value] ?? defaultFinish(value)), special: finish.special, amount: finish.amount });
     } else {
       const amount = key === 'special' ? amounts[value] ?? 0.5 : finish.amount;
-      commands.setFinish({ ...finish, [key]: value, amount });
+      commands.setFinish(wallId, { ...finish, [key]: value, amount });
     }
     // The panel was drawn again, so give the keyboard its place back.
     panel.querySelector(`[data-key="${key}"][data-value="${value}"]`)?.focus();
   });
 
   return {
-    update(open) {
+    /** Shows the settings of a wall, or puts them away when there is none. */
+    update(id) {
+      const open = id !== null;
+      if (id !== wallId) cancelAnimationFrame(waiting);
+      if (id !== wallId) waiting = 0;
+      wallId = id;
       panel.hidden = !open;
+      if (!open) {
+        shown = '';
+        return;
+      }
       // A new amount only moves the slider. Drawing the panel again would take it out of your hand.
-      const { amount, ...look } = model.wall.finish;
-      const now = open ? JSON.stringify(look) : '';
-      const slider = open && panel.querySelector('.amount input');
+      const { amount, ...look } = finishNow();
+      const now = JSON.stringify([wallId, look]);
+      const slider = panel.querySelector('.amount input');
       if (now === shown) {
         const percent = Math.round(amount * 100);
         if (slider && !waiting && Number(slider.value) !== percent) {
@@ -157,9 +169,8 @@ export function createWallPanel({ model, commands, onClose }) {
         return;
       }
       shown = now;
-      if (!open) return;
       const place = panel.querySelector('.content')?.scrollTop ?? 0;
-      render(model.wall.finish);
+      render(finishNow());
       panel.querySelector('.content').scrollTop = place;
     },
   };

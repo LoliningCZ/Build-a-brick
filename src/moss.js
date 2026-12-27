@@ -5,7 +5,7 @@ import { Copies, smooth } from './copies.js';
 import { strength } from './finishes.js';
 import { measureFace } from './measure.js';
 import { createNoise } from './noise.js';
-import { createRandom } from './random.js';
+import { createRandom, currentSalt } from './random.js';
 import { ledge, onOpening } from './surface.js';
 
 /** Moss is worked out on a grid of small squares over the wall. This is their size in metres. */
@@ -184,9 +184,9 @@ let measured = { key: '' };
 /** getBareWall builds the wall without openings, and is only called when the moss has to grow again. */
 export function buildMoss(wall, materials, getBareWall) {
   const { length, height, thickness, finish, openings } = wall;
-  const key = JSON.stringify([finish, length, height, thickness]);
+  const key = JSON.stringify([currentSalt(), finish, length, height, thickness]);
   if (grown.key !== key) {
-    const wallKey = JSON.stringify([{ ...finish, amount: 0 }, length, height, thickness]);
+    const wallKey = JSON.stringify([currentSalt(), { ...finish, amount: 0 }, length, height, thickness]);
     if (measured.key !== wallKey) {
       const { bare, shapes } = getBareWall();
       measured = { key: wallKey, shapes, heights: measureFace(bare, gridOf(wall)) };
