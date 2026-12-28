@@ -1,7 +1,10 @@
 // Small pictures of windows for the settings, with the same outlines, glass and colours as the real ones.
+// Shutters, patterns and extras are photographed: the real window is built and drawn here, without the graphics card.
+import * as THREE from 'three';
 import { drawGlass, UNITS } from './glass.js';
-import { SHAPES, frameOf } from './window-looks.js';
+import { SHAPES, defaultLook, frameOf } from './window-looks.js';
 import { hasSill, outlineOf, widen } from './window-shapes.js';
+import { buildWindow } from './windows.js';
 
 const SIZE = 168;
 const made = new Map();
@@ -12,9 +15,7 @@ function trace(ctx, points) {
   ctx.closePath();
 }
 
-function draw(ctx, look, [width, height]) {
-  const stone = look.material === 'stone';
-  const { tints } = frameOf(look);
+function drawWall(ctx, stone) {
   ctx.fillStyle = stone ? '#8d8a84' : '#e9dfc8';
   ctx.fillRect(0, 0, SIZE, SIZE);
   if (stone) {
@@ -26,6 +27,12 @@ function draw(ctx, look, [width, height]) {
       for (let i = 0; i < 5; i++) ctx.strokeRect(i * 46 - (j % 2) * 23, j * 28, 46, 28);
     }
   }
+}
+
+function draw(ctx, look, [width, height]) {
+  const stone = look.material === 'stone';
+  const { tints } = frameOf(look);
+  drawWall(ctx, stone);
   const scale = Math.min((SIZE * 0.8) / height, (SIZE * 0.8) / width);
   ctx.save();
   ctx.translate(SIZE / 2, (SIZE + height * scale) / 2);
@@ -57,7 +64,10 @@ function draw(ctx, look, [width, height]) {
     // The glass is drawn from its upper left corner down.
     ctx.translate(-width / 2, height);
     ctx.scale(1 / UNITS, -1 / UNITS);
-    drawGlass(ctx, look.glass, width * UNITS, height * UNITS, 1, { tint: stone ? '#5d4632' : tints[1], shape: look.shape });
+    const glass = document.createElement('canvas');
+    [glass.width, glass.height] = [width * UNITS, height * UNITS];
+    drawGlass(glass.getContext('2d'), look.glass, width * UNITS, height * UNITS, 1, { tint: stone ? '#5d4632' : tints[1], shape: look.shape });
+    ctx.drawImage(glass, 0, 0);
   }
   ctx.restore();
   trace(ctx, inner);
@@ -65,12 +75,12 @@ function draw(ctx, look, [width, height]) {
   ctx.restore();
 }
 
-function picture(look, size) {
+function picture(look, size, how = draw) {
   const key = Object.values(look).join();
   if (!made.has(key)) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
-    draw(canvas.getContext('2d'), look, size);
+    how(canvas.getContext('2d'), look, size);
     made.set(key, canvas.toDataURL());
   }
   return made.get(key);
@@ -78,3 +88,80 @@ function picture(look, size) {
 
 export const shapePicture = ({ material, frame }, shape) => picture({ material, frame, shape, glass: 'diamonds' }, SHAPES.find(({ id }) => id === shape).size);
 export const glassPicture = ({ material, frame }, glass) => picture({ material, frame, shape: 'straight', glass }, [1.15, 1.35]);
+
+const FINE = 2;
+const LIGHT = new THREE.Vector3(-0.35, 0.55, 0.76).normalize();
+const plain = (color, sheer = false) => ({ color: new THREE.Color(color), sheer });
+const MATERIALS = { forFrame: () => plain('#ffffff'), wood: plain('#ffffff'), iron: plain('#34302e'), glass: plain('#a9c0bd') };
+
+/** Draws a real window as seen from the front and a little from above, with every point in front of what is behind it. */
+function photograph(ctx, look, [width, height]) {
+  drawWall(ctx, look.material === 'stone');
+  const thickness = 0.2;
+  const window = buildWindow({ width, height, look }, thickness, MATERIALS, look.shape, Infinity, { kind: look.shutters, room: [9, 9] });
+  window.updateMatrixWorld(true);
+  const [size, count] = [SIZE * FINE, (SIZE * FINE) ** 2];
+  const deep = new Float32Array(count).fill(-Infinity);
+  const image = new ImageData(size, size);
+  // Shutters need room on both sides.
+  const wide = look.shutters === 'none' ? width + 0.5 : look.shutters === 'sliding' ? width * 2.3 : width * 2 + 0.3;
+  const scale = Math.min((size * 0.94) / wide, (size * 0.86) / (height + 0.35));
+  const middle = look.shutters === 'sliding' ? width * 0.55 : 0;
+  const seen = (p) => [size / 2 + (p.x - middle + (p.z - thickness / 2) * 0.12) * scale, size / 2 - (p.y - height / 2 - 0.02 - (p.z - thickness / 2) * 0.3) * scale, p.z];
+  const corner = Array.from({ length: 3 }, () => new THREE.Vector3());
+  const [edge, facing, tint] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
+  const shade = (points, color, wall) => {
+    const [a, b, c] = points;
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (Math.abs(area) < 1e-6) return;
+    const [x0, x1] = [Math.max(0, Math.ceil(Math.min(a[0], b[0], c[0]))), Math.min(size - 1, Math.floor(Math.max(a[0], b[0], c[0])))];
+    const [y0, y1] = [Math.max(0, Math.ceil(Math.min(a[1], b[1], c[1]))), Math.min(size - 1, Math.floor(Math.max(a[1], b[1], c[1])))];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const v = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area;
+      const w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area;
+      if (v < 0 || w < 0 || v + w > 1) continue;
+      const z = a[2] + (b[2] - a[2]) * v + (c[2] - a[2]) * w;
+      const i = y * size + x;
+      if (z <= deep[i] || z < wall) continue;
+      deep[i] = z;
+      image.data.set(color, i * 4);
+    }
+  };
+  window.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    const { position, color } = o.geometry.attributes;
+    const index = o.geometry.index.array;
+    const glass = o.material !== MATERIALS.iron && !color;
+    for (let i = 0; i < index.length; i += 3) {
+      corner.forEach((p, k) => p.fromBufferAttribute(position, index[i + k]).applyMatrix4(o.matrixWorld));
+      facing.subVectors(corner[1], corner[0]).cross(edge.subVectors(corner[2], corner[0])).normalize();
+      if (facing.z < -0.35 && !glass) continue;
+      const light = glass ? 1 : 0.52 + 0.55 * Math.max(0, facing.dot(LIGHT));
+      tint.set('#ffffff');
+      if (color && o.material !== MATERIALS.iron) tint.fromBufferAttribute(color, index[i]);
+      else tint.copy(glass ? MATERIALS.glass.color : o.material.color);
+      tint.convertLinearToSRGB();
+      shade(corner.map(seen), [tint.r * light * 255, tint.g * light * 255, tint.b * light * 255, 255], -1);
+    }
+    o.geometry.dispose();
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d').putImageData(image, 0, 0);
+  ctx.shadowColor = 'rgba(40, 28, 18, 0.5)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetX = 2;
+  ctx.shadowOffsetY = 4;
+  ctx.drawImage(canvas, 0, 0, SIZE, SIZE);
+}
+
+/** Which shape shows a choice best, when the window's own shape would not. */
+const BEST = { blocks: 'round-arch', hood: 'tudor', bars: 'round-arch', arched: 'round-arch', stripes: 'round-arch' };
+
+/** The picture of a pattern, a kind of shutters or an extra. key says which of them. */
+export function builtPicture({ material, frame, paint, shape }, key, id) {
+  const own = key === 'pattern' ? shape : BEST[id] ?? 'straight';
+  const look = { ...defaultLook(material), frame, shape: own, [key]: key === 'extras' ? (id === 'none' ? [] : [id]) : id, ...(key === 'shutters' && { paint }) };
+  const [width, height] = SHAPES.find((s) => s.id === own).size;
+  return picture(look, key === 'shutters' ? [width * 0.85, height * 1.1] : [width, height], photograph);
+}

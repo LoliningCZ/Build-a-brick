@@ -50,8 +50,8 @@ export function createBoxes() {
   const n = new THREE.Vector3();
   const point = new THREE.Vector3();
 
-  /** Four corners in order around the face, with the direction it faces (one, or one per corner). */
-  function quad(corners, facing, { grain = 1, offset = 0, transform = null, flat = false } = {}) {
+  /** Four corners in order around the face, with the direction it faces (one, or one per corner). light darkens each corner. */
+  function quad(corners, facing, { grain = 1, offset = 0, transform = null, flat = false, light = null } = {}) {
     const first = position.length / 3;
     const perCorner = Array.isArray(facing[0]);
     const main = perCorner ? facing[0] : facing;
@@ -67,7 +67,7 @@ export function createBoxes() {
         point.applyMatrix4(transform);
         n.transformDirection(transform);
       }
-      vertex(point.x, point.y, point.z, n.x, n.y, n.z, p[across] + offset, p[along] * 0.5 + offset * 1.7);
+      vertex(point.x, point.y, point.z, n.x, n.y, n.z, p[across] + offset, p[along] * 0.5 + offset * 1.7, light ? light[i] : 1);
     });
     // Wind the triangles so the face can be seen from the side it points to.
     const [a, b, , d] = corners;

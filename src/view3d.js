@@ -31,21 +31,33 @@ export function createView(canvas, biome) {
 
   // How far each door or window is open, from 0 to 1. It is a look, not a change to the building.
   const openness = new Map();
-  const opennessOf = (id) => openness.get(id) ?? { value: 0, target: 0 };
-  const easedOpenness = (id) => {
-    const t = opennessOf(id).value;
+  // Shutters have their own: 0 while they stand open and 1 when they are closed.
+  const keyOf = (id, part) => (part ? `${id} ${part}` : id);
+  const opennessOf = (id, part) => openness.get(keyOf(id, part)) ?? { value: 0, target: 0 };
+  const easedOpenness = (id, part) => {
+    const t = opennessOf(id, part).value;
     return t * t * (3 - 2 * t);
   };
 
-  function toggleOpen(id) {
-    const { value, target } = opennessOf(id);
-    openness.set(id, { value, target: target ? 0 : 1 });
+  /** Opens or closes a door, a window or its shutters. A window and its shutters are in each other's way, so only one can be out. */
+  function toggleOpen(id, part) {
+    if (!building.canMove(id, part)) return;
+    const other = part ? undefined : 'shutters';
+    const wanted = opennessOf(id, part).target ? 0 : 1;
+    openness.set(keyOf(id, part), { ...opennessOf(id, part), target: wanted });
+    if (wanted && openness.has(keyOf(id, other))) openness.set(keyOf(id, other), { ...opennessOf(id, other), target: 0 });
   }
+  /** Whether something has to wait until what is in its way has moved. */
+  const waits = (key) => {
+    const [id, part] = String(key).split(' ');
+    return opennessOf(Number(id), part ? undefined : 'shutters').value > 0;
+  };
 
   function animateLeaves(seconds) {
     let moving = false;
-    for (const state of openness.values()) {
+    for (const [key, state] of openness) {
       if (state.value === state.target) continue;
+      if (state.target && waits(key)) continue;
       const step = Math.min(seconds / 0.7, Math.abs(state.target - state.value));
       state.value += Math.sign(state.target - state.value) * step;
       moving = true;
@@ -126,7 +138,8 @@ export function createView(canvas, biome) {
    * door or window, draft is the wall being drawn as { wall, wrong }, signs are for the markers,
    * moving is true while walls are being reshaped, and cut is what will be taken out of a wall, as { wall, parts }.
    */
-  function show({ walls, gaps, floors }, { marked = null, scalable = false, draft = null, signs = {}, moving = false, cut = null } = {}) {
+  function show({ walls, gaps, floors }, { marked = null, scalable = false, draft = null, signs = {}, moving = false, steady = false, cut = null } = {}) {
+    clearance.keepStill(steady);
     const { rooms, changed } = building.show(walls, gaps, floors, moving);
     if (changed) {
       renderer.shadowMap.needsUpdate = true;
@@ -243,7 +256,7 @@ export function createView(canvas, biome) {
     return [hit.x, hit.z];
   }
 
-  /** The door or window under the pointer, including a leaf that stands open, as { wall, opening }, or null. */
+  /** The door or window under the pointer, including a leaf that stands open, as { wall, opening, part }, or null. part is 'shutters' for those. */
   function openingUnder(event, walls) {
     const point = wallUnder(event, walls);
     const leaves = building.getLeaves();
@@ -253,7 +266,7 @@ export function createView(canvas, biome) {
       while (!o.userData.openingId) o = o.parent;
       const wall = walls.find((w) => w.id === leaves.find(({ leaf }) => leaf === o)?.wallId);
       const opening = wall?.openings.find(({ id }) => id === o.userData.openingId);
-      return opening ? { wall, opening } : null;
+      return opening ? { wall, opening, part: o.userData.part } : null;
     }
     const opening = point && openingAt(point.wall, point.x, point.y);
     return opening ? { wall: point.wall, opening } : null;

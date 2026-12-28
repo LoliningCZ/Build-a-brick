@@ -15,6 +15,7 @@ export function createClearance(camera, canvas) {
   const goal = { x: 0, y: 0 };
   let subject = null;
   let seen = '';
+  let steady = false;
 
   function apply() {
     const { clientWidth: width, clientHeight: height } = canvas;
@@ -48,8 +49,15 @@ export function createClearance(camera, canvas) {
       if (next?.id !== subject?.id) [goal.x, goal.y, seen] = [0, 0, ''];
       subject = next;
     },
+    /** While something is being dragged the picture stays where it is, also when the settings make room. */
+    keepStill(still) {
+      // Afterwards it only moves when the settings would cover what you let go of.
+      if (steady && !still) seen = '';
+      steady = still;
+    },
     /** Moves a step closer, and says whether it is still on its way. */
     update(seconds) {
+      if (steady) return false;
       const panel = subject && isSmall() ? openSettings() : null;
       if (!panel) [goal.x, goal.y, seen] = [0, 0, ''];
       else {

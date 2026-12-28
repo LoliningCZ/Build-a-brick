@@ -9,13 +9,16 @@ import { strength } from './finishes.js';
 import { measureFace } from './measure.js';
 import { createRandom } from './random.js';
 import { faceAt, ledge, onOpening, roomBelow } from './surface.js';
-import { shapeIn } from './window-looks.js';
+import { lookOf, shapeIn, shuttersIn } from './window-looks.js';
+
+/** Webs need straight edges and corners to hold on to, and nothing in front of the window. */
+const holdsWebs = (wall, opening) => shapeIn(wall, opening) === 'straight' && (opening.type === 'door' || (shuttersIn(wall, opening) === 'none' && !lookOf(opening).extras.length));
 
 const ACROSS = 16;
 const ALONG = 10;
 
-/** structure is the finished wall without its doors and windows. */
-export function buildCobwebs(wall, materials, structure) {
+/** structure is the finished wall without its doors and windows. taken is the space they need with everything around them. */
+export function buildCobwebs(wall, materials, structure, taken = wall.openings) {
   const { length, thickness, openings, finish } = wall;
   const top = ledge(wall);
   const much = strength(finish);
@@ -119,7 +122,7 @@ export function buildCobwebs(wall, materials, structure) {
     const random = createRandom(seed);
     const from = Math.max(0.02, Math.min(length - 0.02 - wide, middle - wide / 2));
     // It stays above doors and windows.
-    const high = Math.min(most, ...[0, 0.25, 0.5, 0.75, 1].map((s) => roomBelow(openings, from + wide * s, y0 - 0.001, 0.08) - 0.01));
+    const high = Math.min(most, ...[0, 0.25, 0.5, 0.75, 1].map((s) => roomBelow(taken, from + wide * s, y0 - 0.001, 0.08) - 0.01));
     if (high < 0.05) return;
     const columns = Math.round(wide / 0.025);
     const wave = random() * 6;
@@ -164,7 +167,7 @@ export function buildCobwebs(wall, materials, structure) {
     }
     for (let i = 0; i < 1 + Math.round(much); i++) {
       const loose = point(0.1 + random() * 0.8, 0);
-      const long = Math.min(high * (0.7 + random() * 0.8), roomBelow(openings, loose[0] + length / 2, y0 - 0.001, 0.08));
+      const long = Math.min(high * (0.7 + random() * 0.8), roomBelow(taken, loose[0] + length / 2, y0 - 0.001, 0.08));
       strand(loose, [loose[0] + (random() - 0.5) * 0.04, loose[1] - long, loose[2]], 0, random);
     }
   };
@@ -187,8 +190,8 @@ export function buildCobwebs(wall, materials, structure) {
     const next = Math.min(...posts.map((other) => (other.x - post.x) * dir - other.half - post.half).filter((room) => room > 0));
     const across = Math.min(wide, next * 0.8);
     if (across < 0.15) return;
-    const down = Math.min(high * Math.min(1, across / wide + 0.25), roomBelow(openings, x + dir * 0.05, top.y - 0.001, 0.06) - 0.02);
-    if (down < 0.12 || onOpening(openings, x + dir * across * 0.5, top.y - down * 0.3, 0.05)) return;
+    const down = Math.min(high * Math.min(1, across / wide + 0.25), roomBelow(taken, x + dir * 0.05, top.y - 0.001, 0.06) - 0.02);
+    if (down < 0.12 || onOpening(taken, x + dir * across * 0.5, top.y - down * 0.3, 0.05)) return;
     const face = faceAt(wall, x + dir * 0.05, top.y - down) + raised;
     const lip = Math.max(top.out - 0.004, face + 0.01);
     sheet([x - length / 2, top.y - 0.002, face], [dir * across, 0, lip - face], [0, -down, 0], [0, 0, 0.05], seed);
@@ -239,7 +242,7 @@ export function buildCobwebs(wall, materials, structure) {
   /** A web between a post and the sill at the foot of the wall. */
   const postFoot = (post, dir, wide, high, seed) => {
     const x = post.x + dir * post.half;
-    if (onOpening(openings, x + dir * wide * 0.5, 0.2, wide * 0.5) || onOpening(openings, x + dir * 0.1, high * 0.8, 0.1)) return;
+    if (onOpening(taken, x + dir * wide * 0.5, 0.2, wide * 0.5) || onOpening(taken, x + dir * 0.1, high * 0.8, 0.1)) return;
     const face = thickness / 2 + (beams ? 0.062 : 0.046);
     sheet([x - length / 2, 0.02, face], [dir * wide, 0, 0.02], [0, high, 0], [0, 0, 0.03], seed);
   };
@@ -312,8 +315,7 @@ export function buildCobwebs(wall, materials, structure) {
   }
 
   openings.forEach((opening, i) => {
-    // Webs need straight edges and corners to hold on to.
-    if (shapeIn(wall, opening) !== 'straight') return;
+    if (!holdsWebs(wall, opening)) return;
     const { x, y, width, type } = opening;
     const number = Number(opening.id) || 0;
     if (much >= 1.1 + Math.min(i, 3) * 0.15) veil(opening, 61 + number * 5);
@@ -329,7 +331,7 @@ export function buildCobwebs(wall, materials, structure) {
   const corners = [];
   openings.forEach((opening, i) => {
     const { id, type, x, y, width, height } = opening;
-    if (shapeIn(wall, opening) !== 'straight') return;
+    if (!holdsWebs(wall, opening)) return;
     const number = Number(id) || 0;
     const door = type === 'door';
     const jamb = door ? (width >= 2.7 ? 0.19 : 0.13) : 0.08;

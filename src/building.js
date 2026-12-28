@@ -129,12 +129,18 @@ export function createBuilding(scene, materials) {
     scene.add(draft);
   }
 
-  /** Swings all doors and windows. opennessOf gives 0 to 1 for the id of a door or window. */
+  /** Whether a door or window has something that opens, or shutters when part says so. */
+  const canMove = (id, part) => leaves.some(({ leaf }) => leaf.userData.openingId === id && leaf.userData.part === part);
+
+  /**
+   * Swings all doors and windows. opennessOf(id, part) gives how far one is open, from 0 to 1. For its shutters,
+   * where part is 'shutters', it gives how far they are closed.
+   */
   function swing(opennessOf) {
-    for (const { leaf } of leaves) leaf.rotation.y = leaf.userData.openAngle * opennessOf(leaf.userData.openingId);
+    for (const { leaf } of leaves) leaf.userData.move(opennessOf(leaf.userData.openingId, leaf.userData.part));
     // Vines and cobwebs are out of the way before the window reaches them.
-    for (const { makeWay } of walls.values()) makeWay?.((id) => Math.min(1, opennessOf(id) * 3));
+    for (const { makeWay } of walls.values()) makeWay?.((id) => (canMove(id) ? Math.min(1, opennessOf(id) * 3) : 0));
   }
 
-  return { show, showDraft, swing, getLeaves: () => leaves };
+  return { show, showDraft, swing, canMove, getLeaves: () => leaves };
 }

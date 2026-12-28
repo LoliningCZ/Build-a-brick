@@ -41,7 +41,7 @@ export function turnAround(wall) {
 }
 
 export function createModel() {
-  return { version: 7, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])], gaps: [], floors: [] };
+  return { version: 8, nextId: 2, walls: [createWall(1, [-4, 0], [4, 0])], gaps: [], floors: [] };
 }
 
 export const findWall = (model, id) => model.walls.find((w) => w.id === id);

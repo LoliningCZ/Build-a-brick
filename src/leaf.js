@@ -11,7 +11,8 @@ const OPEN_ANGLE = THREE.MathUtils.degToRad(86);
 export function createLeaf(x, y, z, side) {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, z);
-  pivot.userData.openAngle = -side * OPEN_ANGLE;
+  // move gets how far it is open, from 0 to 1.
+  pivot.userData.move = (open) => { pivot.rotation.y = -side * OPEN_ANGLE * open; };
   return pivot;
 }
 

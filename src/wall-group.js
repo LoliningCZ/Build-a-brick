@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { bendGroup, rememberPlaces } from './bend.js';
 import { bulgeOf, crossings, dipOf, directionAt, placeAt, radiusOf } from './curve.js';
-import { beyondCurve, joinWall } from './joints.js';
+import { beyondCurve, joinWall, touchesOn } from './joints.js';
 import { aside, distance, dot } from './plane.js';
 import { withSalt } from './random.js';
 import { trim } from './trim.js';
@@ -42,7 +42,9 @@ export function describeWall(wall, walls) {
   // The tops of walls that run into each other must not lie at exactly the same height.
   const sinks = cutsInto(wall, walls) ? 0.003 * (1 + (wall.id % 3)) : 0;
   const { id, length, bend, height, thickness, finish, openings } = wall;
-  return { id, length: Math.round(length * 1e4) / 1e4, bend: Math.round(bend * 1e5) / 1e5, height, thickness, finish, openings, joints, sinks };
+  // Shutters need to know where another wall stands in their way.
+  const touches = openings.some((o) => o.look?.shutters && o.look.shutters !== 'none') ? touchesOn(wall, walls) : [];
+  return { id, touches, length: Math.round(length * 1e4) / 1e4, bend: Math.round(bend * 1e5) / 1e5, height, thickness, finish, openings, joints, sinks };
 }
 
 const cutsInto = (wall, walls) => walls.some((other) => other.id !== wall.id && crossings(wall, other).length)
@@ -57,6 +59,7 @@ export function buildWallGroup({ joints, sinks, ...wall }, materials) {
     // The curve stays as tight as it was.
     bend: (wall.bend * (wall.length + before + after)) / wall.length,
     openings: wall.openings.map((o) => ({ ...o, x: o.x + before })),
+    touches: wall.touches.map((o) => ({ ...o, x: o.x + before })),
   };
   const built = withSalt(wall.id - 1, () => buildWall(longer, materials));
   // A straight wall between straight walls is cut before anything else. Where something curves, the cut has to wait

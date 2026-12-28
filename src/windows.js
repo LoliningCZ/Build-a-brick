@@ -7,7 +7,11 @@ import * as THREE from 'three';
 import { createBoxes } from './boxes.js';
 import { glassMaterial, isPicture } from './glass.js';
 import { addFromHinge, createLeaf, divide } from './leaf.js';
-import { frameOf, lookOf } from './window-looks.js';
+import { addRibbon, moulding } from './ribbon.js';
+import { buildShutters } from './shutters.js';
+import { linesOf } from './tracery.js';
+import { addExtras, ironDepth } from './window-extras.js';
+import { WINDOWS, frameOf, isPair, lookOf, paintOf, patternOf } from './window-looks.js';
 import { hasSill, outlineOf, stepsOf, widen } from './window-shapes.js';
 
 const FRAME = 0.08;
@@ -23,6 +27,8 @@ const ONE_LEAF = { bars: 0.72, leaded: 1.25, picture: 1.75 };
 const widestLeaf = (glass) => (glass === 'bars' ? ONE_LEAF.bars : isPicture(glass) ? ONE_LEAF.picture : ONE_LEAF.leaded);
 /** Stone frames look like they are put together from blocks of about this length. */
 const BLOCK = 0.3;
+/** How far a window that tips out swings around its upper edge. */
+const TIPPED = THREE.MathUtils.degToRad(38);
 const DARK_SASH = '#3f3a36';
 
 /** What the parts of a window are made of. */
@@ -81,6 +87,29 @@ function buildPanel(side, width, height, parts, picture) {
   return [new THREE.Mesh(boxes.build(), parts.sashes), glass];
 }
 
+/** Makes a part slide up instead of swinging. */
+function slides(part, far) {
+  const { y } = part.position;
+  part.userData.move = (open) => { part.position.y = y + far * open; };
+}
+
+/** Lets a leaf turn around its upper edge. */
+function tips(leaf, height) {
+  leaf.position.y += height;
+  for (const part of leaf.children) part.position.y -= height;
+  leaf.userData.move = (open) => { leaf.rotation.x = -TIPPED * open; };
+}
+
+/** A fixed leaf never moves, and one that would run into bars or stone opens to the inside. */
+function settle(leaf, { look, inward }) {
+  if (look.opens === 'fixed') delete leaf.userData.move;
+  if (!inward) return;
+  const { move } = leaf.userData;
+  leaf.position.z -= SASH;
+  for (const part of leaf.children) part.position.z += SASH;
+  if (move) leaf.userData.move = (open) => move(-open);
+}
+
 function buildStraight({ width, height }, thickness, parts, radius) {
   const w = width / 2;
   const d = thickness / 2 + 0.035;
@@ -117,13 +146,28 @@ function buildStraight({ width, height }, thickness, parts, radius) {
     if (i > 0) boxes.add([left - POST, y0, -0.08], [left, y0 + innerHeight, 0.08], { tint, offset: 6 + i });
 
     const gap = 0.006;
-    const pair = !curved && bayWidth > widestLeaf(glass);
+    const pair = parts.look.opens === 'side' && !curved && bayWidth > widestLeaf(glass);
     const pane = { x: left + bayWidth / 2, width: bayWidth };
     const leafWidth = (pair ? bayWidth / 2 : bayWidth) - gap * 1.5;
     for (const side of pair ? [1, -1] : [1]) {
       const hinge = side > 0 ? left + gap : left + bayWidth - gap;
+      const panel = (y, tall) => buildPanel(side, leafWidth, tall, parts, pictureAt(hinge + (side * leafWidth) / 2, y));
+      const tall = openHeight - gap * 2;
+      if (parts.look.opens === 'up') {
+        // The lower half slides up behind the upper one.
+        const lower = tall / 2 + SASH / 2;
+        const [high, low] = [new THREE.Group().add(...panel(y0 + gap + tall - lower, lower)), new THREE.Group().add(...panel(y0 + gap, lower))];
+        high.position.set(hinge, y0 + gap + tall - lower, 0.03);
+        low.position.set(hinge, y0 + gap, -0.018);
+        slides(low, (tall - lower) * 0.94);
+        for (const half of [high, low]) half.userData.pane = pane;
+        group.add(high, low);
+        continue;
+      }
       const leaf = createLeaf(hinge, y0 + gap, 0.03, side);
-      leaf.add(...buildPanel(side, leafWidth, openHeight - gap * 2, parts, pictureAt(hinge + (side * leafWidth) / 2, y0 + gap)));
+      leaf.add(...panel(y0 + gap, tall));
+      if (parts.look.opens === 'tips') tips(leaf, tall);
+      settle(leaf, parts);
       leaf.userData.pane = pane;
       group.add(leaf);
     }
@@ -145,21 +189,36 @@ function buildStraight({ width, height }, thickness, parts, radius) {
 function addBand(boxes, outer, inner, back, front, tintAt) {
   const count = outer.length;
   let along = 0;
+  let twisted = false;
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % count;
     const [a, b, c, d] = [outer[i], outer[j], inner[j], inner[i]];
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    // Where the outer corners come together, there is still a triangle to fill.
+    if (Math.hypot(dx, dy) < 1e-6) [dx, dy] = [c[0] - d[0], c[1] - d[1]];
     const long = Math.hypot(dx, dy);
     if (long < 1e-6) continue;
     boxes.setTint(tintAt(along + long / 2));
     const options = { grain: Math.abs(dx) > Math.abs(dy) ? 0 : 1, offset: 0.3 + (i % 5) * 0.17 };
     const [out, away] = [[dy / long, -dx / long, 0], [-dy / long, dx / long, 0]];
     const at = ([x, y], z) => [x, y, z];
+    const turn = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    twisted ||= turn(a, b, c) !== 1 || turn(a, c, d) !== 1 || turn(a, b, d) !== 1;
     boxes.quad([at(a, front), at(b, front), at(c, front), at(d, front)], [0, 0, 1], options);
     boxes.quad([at(a, back), at(b, back), at(c, back), at(d, back)], [0, 0, -1], options);
     boxes.quad([at(a, back), at(b, back), at(b, front), at(a, front)], out, options);
     boxes.quad([at(d, back), at(c, back), at(c, front), at(d, front)], away, options);
     along += long;
+  }
+  if (!twisted) return;
+  // In a tight corner the pieces cannot fill everything, so there the whole face is filled right behind them.
+  const [around, hole] = [outer, inner].map((points) => points.map((p) => new THREE.Vector2(...p)));
+  boxes.setTint(tintAt(0));
+  for (const corners of THREE.ShapeUtils.triangulateShape(around, [hole])) {
+    for (const [z, way] of [[front - 0.0008, 1], [back + 0.0008, -1]]) {
+      const [p, q, r] = corners.map((k) => [...[...outer, ...inner][k], z]);
+      boxes.quad([p, q, r, r], [0, 0, way], { offset: 0.4 });
+    }
   }
 }
 
@@ -188,7 +247,7 @@ function buildShapedLeaf(outline, hinge, side, parts, picture) {
   addBand(boxes, outline.map(move), inner.map(move), -0.045, 0, () => parts.sash);
   leaf.add(new THREE.Mesh(boxes.build(), parts.sashes));
 
-  const geometry = new THREE.ShapeGeometry(new THREE.Shape(widen(outline, -thin * 0.5).map((p) => new THREE.Vector2(...move(p)))));
+  const geometry = new THREE.ShapeGeometry(new THREE.Shape(outline.map((p) => new THREE.Vector2(...move(p)))));
   const { position, uv } = geometry.attributes;
   for (let i = 0; i < position.count; i++) uv.setXY(i, (position.getX(i) + hinge) / picture.width + 0.5, (position.getY(i) - picture.y) / picture.height);
   const glass = new THREE.Mesh(geometry, picture.material);
@@ -196,6 +255,45 @@ function buildShapedLeaf(outline, hinge, side, parts, picture) {
   glass.userData.noShadow = true;
   leaf.add(glass);
   return leaf;
+}
+
+/** The part of an outline between two heights. */
+function level(points, [low, high]) {
+  const cut = (shape, far) => shape.flatMap((a, i) => {
+    const b = shape[(i + 1) % shape.length];
+    const [p, q] = [far(a), far(b)];
+    return [...(p >= 0 ? [a] : []), ...(p * q < 0 ? [[a[0] + ((b[0] - a[0]) * p) / (p - q), a[1] + ((b[1] - a[1]) * p) / (p - q)]] : [])];
+  });
+  return cut(cut(points, (p) => (low === -Infinity ? 1 : p[1] - low)), (p) => (high === Infinity ? 1 : high - p[1]));
+}
+
+/** The pattern of stone or wood in front of the glass. */
+function addPattern(group, shape, size, inner, parts) {
+  const pattern = patternOf(parts.look, shape);
+  if (pattern === 'none') return;
+  const boxes = createBoxes();
+  const [back, front] = [0.034, 0.092];
+  const straightTo = inner[1][1];
+  const arch = shape === 'round' ? {} : { rise: size.low + size.height - straightTo, radius: shape === 'lancet' ? 1.6 : 1 };
+  const { lines = [], holes = [] } = linesOf(pattern, { ...size, ...arch }, widen(inner, 0.02));
+  const wide = Math.max(0.022, Math.min(0.05, size.width * 0.045)) * (pattern === 'net' || pattern === 'panel' ? 0.8 : 1);
+  for (const line of lines) addRibbon(boxes, line, moulding(wide, back, front), { tint: parts.frame, offset: 0.2 });
+  for (const hole of holes) addRibbon(boxes, hole, moulding(wide, back, front), { closed: true, tint: parts.tints[1], offset: 0.2 });
+  if (holes.length) {
+    const path = (points) => points.map((p) => new THREE.Vector2(...p));
+    const plate = new THREE.Shape(path(inner));
+    plate.holes = holes.map((points) => new THREE.Path(path(points)));
+    const geometry = new THREE.ShapeGeometry(plate);
+    const tint = new THREE.Color(parts.frame);
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: geometry.attributes.position.count }, () => tint.toArray()).flat(), 3));
+    const behind = geometry.clone();
+    behind.setIndex(Array.from(behind.index.array).reverse());
+    behind.attributes.normal.array.forEach((v, i, all) => { all[i] = -v; });
+    geometry.translate(0, 0, 0.078);
+    behind.translate(0, 0, back);
+    group.add(new THREE.Mesh(geometry, parts.solid), new THREE.Mesh(behind, parts.solid));
+  }
+  group.add(new THREE.Mesh(boxes.build(), parts.solid));
 }
 
 function buildShaped(shape, { width, height }, thickness, parts) {
@@ -209,7 +307,8 @@ function buildShaped(shape, { width, height }, thickness, parts) {
 
   if (shape === 'slit') {
     // Nothing but a gap to look through, with a rim around it.
-    addBand(boxes, inBlocks(widen(outline, 0.075)), inBlocks(outline), -d, d, colors);
+    const rim = inBlocks(outline);
+    addBand(boxes, widen(rim, 0.075), rim, -d, d, colors);
     group.add(new THREE.Mesh(boxes.build(), parts.solid));
     return group;
   }
@@ -235,20 +334,60 @@ function buildShaped(shape, { width, height }, thickness, parts) {
     width: innerWidth, y: low, height: innerHeight,
   };
   const edge = innerWidth / 2;
-  if (innerWidth > widestLeaf(parts.look.glass)) {
+  const { opens, glass } = parts.look;
+  if (opens === 'up') {
+    const middle = low + innerHeight / 2;
+    const [high, lower] = [[middle - SASH / 2, Infinity], [-Infinity, middle + SASH / 2]].map((range) => buildShapedLeaf(level(inner, range), -edge, 1, parts, picture));
+    delete high.userData.move;
+    lower.position.z = -0.018;
+    slides(lower, innerHeight * 0.45);
+    group.add(high, lower);
+  } else if (opens === 'side' && innerWidth > widestLeaf(glass)) {
     for (const side of [1, -1]) group.add(buildShapedLeaf(halfOutline(inner, -side, 0.003), -side * edge, side, parts, picture));
-  } else group.add(buildShapedLeaf(inner, -edge, 1, parts, picture));
+  } else {
+    const leaf = buildShapedLeaf(inner, -edge, 1, parts, picture);
+    if (opens === 'tips') tips(leaf, low + innerHeight);
+    group.add(leaf);
+  }
+  if (opens !== 'up') for (const leaf of group.children) if (leaf.userData.move) settle(leaf, parts);
+  addPattern(group, shape, { width: innerWidth, height: innerHeight, low }, inner, parts);
   return group;
 }
 
 /** The hole a shaped window needs in its wall, in steps from the bottom up. */
 export const holeFor = (shape, { width, height }) => stepsOf(widen(outlineOf(shape, width, height), shape === 'slit' ? 0.03 : 0));
 
+/** Adds the shutters and everything around a window. */
+function addAround(group, shape, opening, thickness, parts, materials, { kind, room }, radius) {
+  const { extras } = parts.look;
+  const { width, height } = opening;
+  const wall = thickness / 2;
+  // The front of the frame, with its upper edge.
+  const front = wall + 0.05;
+  const [stone, frame, wood, iron] = Array.from({ length: 4 }, createBoxes);
+  const limestone = WINDOWS.stone.frames.find(({ id }) => id === 'limestone');
+  const blocks = parts.stone ? { solid: parts.solid, tints: parts.tints } : { solid: materials.forFrame('stone', limestone), tints: limestone.tints };
+  addExtras(extras, { stone, frame, wood, iron }, { shape, width, height, wall, front, low: hasSill(shape) ? 0.03 : -Infinity, tint: parts.frame, tints: blocks.tints, pairs: kind !== 'none' });
+  for (const [boxes, material] of [[stone, blocks.solid], [frame, parts.solid], [wood, materials.wood], [iron, materials.iron]]) {
+    const geometry = boxes.build();
+    if (geometry.index.count) group.add(new THREE.Mesh(geometry, material));
+  }
+  if (kind === 'none') return;
+  const paint = paintOf(parts.look);
+  const lift = Math.max(ironDepth(extras), extras.includes('blocks') ? 0.03 : 0);
+  group.add(...buildShutters(kind, { shape, width, height, front: front + lift, wall, room, tints: paint.tints, hollow: radius < 0 }, { paint: materials.forFrame('wood', paint), iron: materials.iron, wood: materials.wood }));
+}
+
 /**
- * shape is the one it has in its wall (see shapeIn), and radius how tight that wall curves. The result has its flat parts
- * marked with their place, as userData.pane = { x, width }.
+ * shape is the one it has in its wall (see shapeIn), and radius how tight that wall curves. shutters says which
+ * ones it has there and how much room is beside it. The result has its flat parts marked with their place, as
+ * userData.pane = { x, width }.
  */
-export function buildWindow(opening, thickness, materials, shape = 'straight', radius = Infinity) {
+export function buildWindow(opening, thickness, materials, shape = 'straight', radius = Infinity, shutters = { kind: lookOf(opening).shutters, room: [9, 9] }) {
   const parts = partsOf(opening, materials);
-  return shape === 'straight' ? buildStraight(opening, thickness, parts, radius) : buildShaped(shape, opening, thickness, parts);
+  const { extras } = parts.look;
+  parts.inward = patternOf(parts.look, shape) !== 'none' || extras.includes('bars') || extras.includes('curls') || (shutters.kind !== 'none' && !isPair(shutters.kind));
+  const group = shape === 'straight' ? buildStraight(opening, thickness, parts, radius) : buildShaped(shape, opening, thickness, parts);
+  addAround(group, shape, opening, thickness, parts, materials, shutters, radius);
+  return group;
 }

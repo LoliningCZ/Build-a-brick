@@ -15,7 +15,7 @@ import { buildVines } from './vines.js';
 import { cutShape, rectangle } from './polygons.js';
 import { buildPlaster } from './plaster.js';
 import { buildTimber } from './timber.js';
-import { shapeIn } from './window-looks.js';
+import { isPair, shapeIn, shuttersIn, spaceOf } from './window-looks.js';
 import { buildWindow, holeFor } from './windows.js';
 
 const BUILDERS = { wood: buildTimber, stone: buildMasonry, plaster: buildPlaster };
@@ -50,28 +50,45 @@ function buildStructure(wall, materials, shapes = null) {
   return group;
 }
 
+/** How much space there is on the left and right of a window for its shutters, as [left, right]. */
+function roomBeside(wall, opening) {
+  const { x, y, width, height } = opening;
+  const room = [x - 0.1, wall.length - x - width - 0.1];
+  for (const o of [...wall.openings, ...(wall.touches ?? [])]) {
+    if (o === opening || o.y > y + height + 0.1 || o.y + o.height < y - 0.1) continue;
+    const side = o.x + o.width / 2 > x + width / 2 ? 1 : 0;
+    const gap = side ? o.x - x - width : x - o.x - o.width;
+    // Two windows with shutters share the space between them.
+    const shares = o.type === 'window' && isPair(shuttersIn(wall, o));
+    room[side] = Math.min(room[side], shares ? gap / 2 : gap - 0.1);
+  }
+  return room.map((r) => r - 0.05);
+}
+
 /** The result is centred on x = 0, stands on y = 0 and faces along z. */
 export function buildWall(wall, materials) {
   const { length, thickness, openings, finish } = wall;
+  // What grows on a wall leaves room for shutters and the like.
+  const roomy = { ...wall, openings: openings.map((o) => spaceOf(wall, o)) };
   const shapes = finish.special === 'vines' ? [] : null;
   const group = buildStructure(wall, materials, shapes);
-  if (shapes) group.add(buildVines(wall, shapes.flatMap((shape) => shape.map((a, i) => [a, shape[(i + 1) % shape.length]])), materials));
+  if (shapes) group.add(buildVines(roomy, shapes.flatMap((shape) => shape.map((a, i) => [a, shape[(i + 1) % shape.length]])), materials));
   if (finish.special === 'mossy') {
-    group.add(buildMoss(wall, materials, () => {
+    group.add(buildMoss(roomy, materials, () => {
       const outlines = [];
       return { bare: buildStructure({ ...wall, openings: [] }, materials, outlines), shapes: outlines };
     }));
   }
-  if (finish.special === 'icy') group.add(buildIce(wall, materials));
-  if (finish.special === 'cobwebs') group.add(buildCobwebs(wall, materials, group));
+  if (finish.special === 'icy') group.add(buildIce(roomy, materials));
+  if (finish.special === 'cobwebs') group.add(buildCobwebs(wall, materials, group, roomy.openings));
 
   for (const opening of openings) {
     const part = opening.type === 'door'
       ? buildDoor(opening, thickness, materials)
-      : buildWindow(opening, thickness, materials, shapeIn(wall, opening), curvesWindows(wall) ? radiusOf(wall) : Infinity);
+      : buildWindow(opening, thickness, materials, shapeIn(wall, opening), curvesWindows(wall) ? radiusOf(wall) : Infinity, { kind: shuttersIn(wall, opening), room: roomBeside(wall, opening) });
     part.position.set(opening.x + opening.width / 2 - length / 2, opening.y, 0);
     // Lets the scene find and swing the leaves that belong to this opening.
-    for (const child of part.children) if (child.userData.openAngle) child.userData.openingId = opening.id;
+    for (const child of part.children) if (child.userData.move) child.userData.openingId = opening.id;
     // Doors stay flat when the wall is bent. Of a window, only the panes do.
     if (opening.type === 'window' && curvesWindows(wall)) {
       for (const child of [...part.children]) {

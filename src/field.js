@@ -10,6 +10,10 @@ const GRASS_FAR = 40;
 const GROUND_RADIUS = 330;
 /** Width of the square in which building keeps the grass away. */
 const BUILT_SIZE = 64;
+/** How far from a wall the grass still knows that it is there, how finely that is drawn, and how much air stays between them. */
+const WALL_NEAR = 0.9;
+const WALL_STEPS = 27;
+const WALL_AIR = 0.08;
 
 /** Flat where you build, rolling hills further out. */
 export function groundHeight(x, z, hillHeight) {
@@ -144,7 +148,11 @@ function plantMaterial(shared, biome, reach, vertexColors) {
         transformed *= vec3(wide, 1.0, wide) * size;
         float gust = sin(uTime * 1.6 + at.x * 0.45 + at.y * 0.3) + 0.5 * sin(uTime * 3.1 + at.x * 1.7);
         transformed.xz += vec2(0.11, 0.05) * gust * uWind * position.y * position.y * size;
-        // No blade leans through a wall into a room.
+        // Near a wall the blades stand up straighter, so none of them touches it, also not in the wind.
+        float room = (1.0 - texture2D(uBuilt, at / ${BUILT_SIZE.toFixed(1)} + 0.5).b) * ${WALL_NEAR.toFixed(2)} - ${WALL_AIR.toFixed(2)};
+        float lean = length(mat2(placed[0].xz, placed[2].xz) * transformed.xz);
+        if (room < ${(WALL_NEAR - WALL_AIR - 0.04).toFixed(2)}) transformed.xz *= min(1.0, max(room, 0.0) / max(lean, 0.001));
+        // No blade leans through a gap into a room.
         if (texture2D(uBuilt, (placed * vec4(transformed, 1.0)).xz / ${BUILT_SIZE.toFixed(1)} + 0.5).g > 0.5) transformed = vec3(0.0);`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * placed * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = modelMatrix * placed * vec4(transformed, 1.0);');
@@ -210,7 +218,10 @@ function createLight(biome) {
   return [sun, new THREE.HemisphereLight(biome.shadeSky, biome.shadeGround, biome.shadeStrength)];
 }
 
-/** A map of the land seen from above: red where walls and floors keep the grass away, and also green inside a room, except where a meadow grows in it. */
+/**
+ * A map of the land seen from above: red where walls and floors keep the grass away, and also green inside a room,
+ * except where a meadow grows in it. Blue is how close the nearest wall is: full at the wall, none at WALL_NEAR.
+ */
 function createBuiltMap() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 768;
@@ -246,6 +257,17 @@ function createBuiltMap() {
       ctx.beginPath();
       for (const s of stepsAlong(wall)) ctx.lineTo(...placeAt(wall, s));
       ctx.stroke();
+    }
+    // Wide strokes first and narrower ones over them make the blue rise towards each wall.
+    ctx.globalCompositeOperation = 'lighten';
+    for (let i = WALL_STEPS; i > 0; i--) {
+      ctx.strokeStyle = `rgb(0, 0, ${Math.round(255 * (1 - (i - 1) / WALL_STEPS))})`;
+      for (const wall of walls) {
+        ctx.lineWidth = wall.thickness + 2 * WALL_NEAR * (i / WALL_STEPS);
+        ctx.beginPath();
+        for (const s of stepsAlong(wall)) ctx.lineTo(...placeAt(wall, s));
+        ctx.stroke();
+      }
     }
     texture.needsUpdate = true;
   }

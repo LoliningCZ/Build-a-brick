@@ -30,7 +30,8 @@ npm run dev
 | Hold a wall or a floor, then drag | Draw a wall from there; it takes over the look of the wall it connects to |
 | Press **+**, choose Door or Window, click a wall | Place it |
 | Tap a door or window | Open or close it |
-| Hold a door or window for a moment | Select it; a window also opens its settings, with its shape, glass and frame |
+| Tap a shutter | Close the shutters, or open them again |
+| Hold a door or window for a moment | Select it; a window also opens its settings, with its shape, glass, frame, shutters and extras |
 | Drag it once selected (or keep holding and drag) | Move it |
 | Follow the dashed lines while placing, moving or scaling | Line it up with other doors and windows, space them evenly, or centre it in the wall |
 | Drag a dot on its edge or corner | Scale it, width and height separately |
@@ -92,6 +93,7 @@ There is no saving yet: reloading the page starts again with one empty wall.
 | `surface.js` | Where the face and the ledge of a wall are |
 | `doors.js`, `windows.js` | Build doors and windows for any size |
 | `window-looks.js` | Every window shape, glass and frame, as editable data |
+| `shutters.js`, `window-extras.js`, `tracery.js`, `ribbon.js` | Shutters, everything around a window, patterns inside arches, and the bars they are made of |
 | `window-shapes.js`, `holes.js` | The outlines of windows, and holes of any shape in finished walls |
 | `glass.js` | Draws leaded and coloured glass |
 | `leaf.js` | The hinged part shared by doors and windows |

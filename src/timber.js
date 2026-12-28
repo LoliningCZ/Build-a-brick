@@ -18,7 +18,7 @@ export function buildTimber({ wall, type, boxes, each, eachShape }) {
 
   const core = { logs: 0.4, shingles: 0.55, scales: 0.4, clapboard: 0.45, wattle: 0.3, battens: 0.6 }[finish.shape] ?? 0.76;
   // A dark core shows through the narrow gaps between the boards.
-  addBoxes({ x0: 0.05, x1: length - 0.05, y0: 0, y1: top }, thickness * core, { tint: '#3a2616' });
+  addBoxes({ x0: 0.05, x1: length - 0.05, y0: 0, y1: top }, thickness * core, { tint: finish.shape === 'wattle' ? type.beam : '#3a2616' });
 
   if (finish.shape === 'vertical') {
     const count = Math.round(length / 0.23);
@@ -142,14 +142,14 @@ export function buildTimber({ wall, type, boxes, each, eachShape }) {
     for (let i = 0; i <= stakes; i++) {
       addBoxes({ x0: i * apart - 0.026, x1: i * apart + 0.026, y0: 0, y1: top }, thickness * 0.66, { tint: type.beam, offset: i });
     }
-    const rows = Math.round(top / 0.062);
+    const rows = Math.round(top / 0.08);
     const pitch = top / rows;
     for (let row = 0; row < rows; row++) {
       const tint = nextTint();
       const options = { grain: 0, offset: random() * 10 };
       const middle = (row + 0.5) * pitch;
       const swing = row % 2 ? 1 : -1;
-      const deep = (x) => thickness * 0.33 + swing * 0.028 * Math.cos((x / apart) * Math.PI);
+      const deep = (x) => thickness * 0.33 + swing * 0.024 * Math.cos((x / apart) * Math.PI);
       each({ x0: 0, x1: length, y0: row * pitch, y1: (row + 1) * pitch }, (p) => {
         boxes.setTint(tint);
         // Bends lie at fixed places on the wall, so the weave stays the same beside a door or window.
@@ -162,10 +162,16 @@ export function buildTimber({ wall, type, boxes, each, eachShape }) {
           const crown = Math.min(p.y1, Math.max(p.y0, middle));
           for (const side of [1, -1]) {
             const [za, zb] = [deep(xa + length / 2) * side, deep(xb + length / 2) * side];
-            const r = side * 0.03;
+            const r = side * 0.036;
             const up = [0, 0.8, side * 0.6];
             const down = [0, -0.8, side * 0.6];
             const ahead = [0, 0, side];
+            // The top and the underside reach back into the wall. Without them you would look past the branch from
+            // above, into a dark hole that flickers from far away.
+            const back = side * thickness * 0.15;
+            const deeper = { ...options, flat: false, light: [0.82, 0.82, 0.5, 0.5] };
+            boxes.quad([[xa, p.y1, za], [xb, p.y1, zb], [xb, p.y1, back], [xa, p.y1, back]], [0, 1, 0], deeper);
+            boxes.quad([[xa, p.y0, za], [xb, p.y0, zb], [xb, p.y0, back], [xa, p.y0, back]], [0, -1, 0], deeper);
             if (crown > p.y0) boxes.quad([[xa, p.y0, za], [xb, p.y0, zb], [xb, crown, zb + r], [xa, crown, za + r]], [down, down, ahead, ahead], { ...options, flat: true });
             if (crown < p.y1) boxes.quad([[xa, crown, za + r], [xb, crown, zb + r], [xb, p.y1, zb], [xa, p.y1, za]], [ahead, ahead, up, up], { ...options, flat: true });
           }

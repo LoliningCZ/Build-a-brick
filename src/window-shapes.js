@@ -65,19 +65,80 @@ export function outlineOf(shape, width, height) {
   return [...half, ...other];
 }
 
-/** The same outline, wider by some distance on all sides, or narrower when it is below 0. */
+const isInside = ([x, y], points) => {
+  let inside = false;
+  points.forEach(([x0, y0], i) => {
+    const [x1, y1] = points[(i + 1) % points.length];
+    if (y0 > y !== y1 > y && x < x0 + ((x1 - x0) * (y - y0)) / (y1 - y0)) inside = !inside;
+  });
+  return inside;
+};
+const awayFrom = ([x, y], points) => Math.min(...points.map(([x0, y0], i) => {
+  const [dx, dy] = [points[(i + 1) % points.length][0] - x0, points[(i + 1) % points.length][1] - y0];
+  const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - x0 - t * dx, y - y0 - t * dy);
+}));
+
+/**
+ * The same outline with as many corners, wider by some distance on all sides, or narrower when it is below 0.
+ * Where a part is too small for that distance, its corners come together in the nearest place that is right.
+ */
 export function widen(points, by) {
-  const outward = (a, b) => {
+  const count = points.length;
+  const outwards = (a, b) => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return [(b[1] - a[1]) / long, (a[0] - b[0]) / long];
   };
-  return points.map((p, i) => {
-    const [n, m] = [outward(points.at(i - 1), p), outward(p, points[(i + 1) % points.length])];
+  /** The next corner in a direction that is not in the same place. */
+  const next = (i, step) => {
+    for (let k = 1; k < count; k++) {
+      const q = points[(i + step * k + count * 2) % count];
+      if (Math.hypot(q[0] - points[i][0], q[1] - points[i][1]) > 1e-6) return q;
+    }
+    return points[i];
+  };
+  const moved = points.map((p, i) => {
+    const [n, m] = [outwards(next(i, -1), p), outwards(p, next(i, 1))];
     const [x, y] = [n[0] + m[0], n[1] + m[1]];
     const long = Math.hypot(x, y) || 1;
     // A sharp tip does not reach out endlessly.
-    const far = by / Math.max(0.42, long / 2);
+    const tip = (n[0] * m[1] - n[1] * m[0]) * by > 0;
+    const far = by / Math.max(tip ? 0.42 : 0.05, long / 2);
     return [p[0] + (x / long) * far, p[1] + (y / long) * far];
+  });
+  const fits = (p, slack) => isInside(p, points) === by < 0 && awayFrom(p, points) > Math.abs(by) * slack - 1e-5;
+  const right = moved.map((p) => fits(p, 0.995));
+  if (!right.includes(true)) return moved;
+  const reach = moved.map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  // A corner that lies behind the ones next to it belongs to the wrong side.
+  for (let again = true; again;) {
+    again = false;
+    const good = moved.flatMap((_, i) => (right[i] ? [i] : []));
+    for (let k = 0; k < good.length && good.length > 3; k++) {
+      const [a, b] = [good[k], good[(k + 1) % good.length]];
+      if ((moved[b][0] - moved[a][0]) * (points[b][0] - points[a][0]) + (moved[b][1] - moved[a][1]) * (points[b][1] - points[a][1]) > -1e-7) continue;
+      right[reach[a] > reach[b] ? a : b] = false;
+      again = true;
+      break;
+    }
+  }
+  // The corners between two good ones come together where the lines from those two meet.
+  const meeting = (a, b) => {
+    const [p, q] = [moved[a], moved[b]];
+    const [n, m] = [outwards(points[a], next(a, 1)), outwards(next(b, -1), points[b])];
+    const cross = n[0] * m[1] - n[1] * m[0];
+    if (Math.abs(cross) < 1e-6) return null;
+    const t = ((q[0] - p[0]) * m[0] + (q[1] - p[1]) * m[1]) / cross;
+    const place = [p[0] - n[1] * t, p[1] + n[0] * t];
+    return fits(place, 0.9) ? place : null;
+  };
+  const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  return moved.map((p, i) => {
+    if (right[i]) return p;
+    let [a, b] = [i, i];
+    while (!right[a]) a = (a - 1 + count) % count;
+    while (!right[b]) b = (b + 1) % count;
+    return meeting(a, b) ?? (far(moved[a], points[i]) <= far(moved[b], points[i]) ? moved[a] : moved[b]);
   });
 }
 

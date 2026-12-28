@@ -1,4 +1,5 @@
-// Every look a window can have, as plain data: material, then shape, glass and the colour of its frame.
+// Every look a window can have, as plain data: material, shape, glass, the colour of its frame, a pattern inside
+// the arch, shutters with their own colour, extras around it, and how it opens.
 // The outlines of the shapes are in window-shapes.js, and the glass is drawn in glass.js.
 import { FINISHES } from './finishes.js';
 
@@ -46,16 +47,86 @@ export const GLASS = [
   { id: 'lattice', name: 'Wooden lattice' },
 ];
 
+/** Stone patterns inside an arch, or inside a round window. for tells which shapes can have it. */
+const ARCHES = ['pointed', 'lancet'];
+export const PATTERNS = [
+  { id: 'none', name: 'None', for: [...ARCHES, 'round'] },
+  { id: 'plate', name: 'Plate', for: ARCHES },
+  { id: 'geometric', name: 'Geometric', for: ARCHES },
+  { id: 'y', name: 'Y', for: ARCHES },
+  { id: 'intersecting', name: 'Intersecting', for: ARCHES },
+  { id: 'net', name: 'Net', for: ARCHES },
+  { id: 'panel', name: 'Panel', for: ARCHES },
+  { id: 'flame', name: 'Flame', for: ARCHES },
+  { id: 'wheel', name: 'Wheel', for: ['round'] },
+  { id: 'rose', name: 'Rose', for: ['round'] },
+];
+
+/** A pair hangs on both sides of the window. The others cover it in one piece, or in two above each other. */
+export const SHUTTERS = [
+  { id: 'none', name: 'None' },
+  { id: 'plank', name: 'Plank', pair: true },
+  { id: 'braced', name: 'Braced', pair: true },
+  { id: 'panelled', name: 'Panelled', pair: true },
+  { id: 'slatted', name: 'Slatted', pair: true },
+  { id: 'heart', name: 'Cut-out', pair: true },
+  { id: 'stripes', name: 'Castle stripes', pair: true },
+  { id: 'ironbound', name: 'Ironbound', pair: true },
+  { id: 'arched', name: 'Arched', pair: true },
+  { id: 'half', name: 'Half height', pair: true },
+  { id: 'top', name: 'Hinged at the top' },
+  { id: 'counter', name: 'Shop counter' },
+  { id: 'sliding', name: 'Sliding' },
+];
+
+/** A window can have any of these together. */
+export const EXTRAS = [
+  { id: 'blocks', name: 'Stone blocks' },
+  { id: 'hood', name: 'Rain hood' },
+  { id: 'roof', name: 'Little roof' },
+  { id: 'bars', name: 'Iron bars' },
+  { id: 'curls', name: 'Curled ironwork' },
+];
+
+export const OPENS = [
+  { id: 'side', name: 'Side hinged' },
+  { id: 'up', name: 'Slides up' },
+  { id: 'tips', name: 'Tips out' },
+  { id: 'fixed', name: 'Fixed' },
+];
+
 const FIRST_FRAME = { wood: 'dark-oak', stone: 'limestone' };
 export const WINDOWS = Object.fromEntries(['wood', 'stone'].map((id) => [id, { name: FINISHES[id].name, frames: FINISHES[id].types }]));
 
-export const defaultLook = (material = 'wood') => ({ material, shape: 'straight', glass: 'bars', frame: FIRST_FRAME[material] });
-/** The look of a window. Older ones have none yet. */
-export const lookOf = (opening) => opening.look ?? defaultLook();
+export const defaultLook = (material = 'wood') => ({
+  material, shape: 'straight', glass: 'bars', frame: FIRST_FRAME[material], pattern: 'none', shutters: 'none', paint: 'oak', extras: [], opens: 'side',
+});
+/** The look of a window. Older ones have none yet, or only a part of it. */
+export const lookOf = ({ look }) => ({ ...defaultLook(look?.material), ...look });
 export const frameOf = ({ material, frame }) => WINDOWS[material].frames.find(({ id }) => id === frame);
 
 /** In a curved wall a window is a row of flat panes, so it keeps a straight top there. Its own shape comes back with a straight wall. */
 export const shapeIn = (wall, opening) => (opening.type !== 'window' || wall.bend ? 'straight' : lookOf(opening).shape);
+
+/** The pattern inside a window, as far as its shape can have it. */
+export const patternOf = ({ pattern }, shape) => (PATTERNS.find(({ id }) => id === pattern).for.includes(shape) ? pattern : 'none');
+/** A rail cannot follow a curved wall, so a sliding shutter becomes a pair there. */
+export const shuttersIn = (wall, opening) => {
+  const { shutters } = opening.type === 'window' ? lookOf(opening) : { shutters: 'none' };
+  return wall.bend && shutters === 'sliding' ? 'braced' : shutters;
+};
+export const isPair = (shutters) => Boolean(SHUTTERS.find(({ id }) => id === shutters).pair);
+export const paintOf = ({ paint }) => FINISHES.wood.types.find(({ id }) => id === paint);
+
+/** The space a window needs on the wall, with everything around it. Vines, moss and webs stay out of it. */
+export function spaceOf(wall, opening) {
+  if (opening.type !== 'window') return opening;
+  const shutters = shuttersIn(wall, opening);
+  const { extras } = lookOf(opening);
+  const side = isPair(shutters) ? opening.width / 2 + 0.06 : extras.includes('blocks') ? 0.2 : shutters === 'none' ? 0 : 0.08;
+  const above = shutters === 'sliding' ? 0.2 : ['blocks', 'hood', 'roof'].some((id) => extras.includes(id)) ? 0.22 : 0;
+  return side || above ? { ...opening, x: opening.x - side, width: opening.width + side * 2, height: opening.height + above } : opening;
+}
 
 const isSize = ({ width, height }, [w, h]) => Math.abs(width - w) < 0.005 && Math.abs(height - h) < 0.005;
 /** The size a window gets with another shape: the best one for it, unless you have scaled the window yourself. */

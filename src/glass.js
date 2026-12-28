@@ -8,8 +8,8 @@ const LEAD = '#2b2a2c';
 const CLEAR = ['#a9c6c4', '#b7d0ca', '#9dbdbf', '#c4d8cd', '#aecbd0', '#93b5b8'];
 const WARM = ['#e2c06a', '#ebcf86', '#d9b052'];
 const JEWELS = ['#b3202f', '#1f4fa3', '#e0a21b', '#1e7d4f'];
-/** How much you see through clear glass, and through everything else. */
-const [SHEER, DENSE] = [0.5, 0.95];
+/** How solid clear glass is, coloured glass, and everything people used when glass cost too much. */
+const [SHEER, STAINED, DENSE] = [0.42, 0.6, 0.95];
 const TURN = Math.PI * 2;
 
 /** A number from 0 to 1 that belongs to a place in the pattern, so nothing changes colour when a window is scaled. */
@@ -21,10 +21,16 @@ function chance(i, j = 0, k = 0) {
 const pick = (list, i, j, k) => list[Math.floor(chance(i, j, k) * list.length)];
 const mix = (a, b, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`;
 
-function createPen(ctx) {
+function createPen(ctx, solid) {
   const finish = (fill, line, color = LEAD) => {
     if (fill) {
-      ctx.globalAlpha = CLEAR.includes(fill) ? SHEER : DENSE;
+      if (!solid && fill.startsWith('#')) {
+        // A piece of glass takes the place of what is behind it, instead of lying on top.
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.globalAlpha = solid ? DENSE : CLEAR.includes(fill) ? SHEER : STAINED;
       ctx.fillStyle = fill;
       ctx.fill();
     }
@@ -53,7 +59,7 @@ function createPen(ctx) {
       draw(ctx);
       finish(fill, line, color);
     },
-    fill(w, h, color, alpha = DENSE) {
+    fill(w, h, color, alpha = solid ? DENSE : STAINED) {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = color;
       ctx.fillRect(-w / 2, 0, w, h);
@@ -352,12 +358,14 @@ const KINDS = {
   moon: { draw: moon, picture: true },
   dragon: { draw: (pen, w, h) => scales(pen, w, h, ['#1e7d4f', '#2f9a6a', '#17604a', '#3fae6a', '#c8a02e', '#246f7a']) },
   horn: {
+    solid: true,
     draw(pen, w, h) {
       rectangles(pen, w, h, ['#d9a95a', '#cf9a48', '#e2b76c', '#c98f3f'], 42, 56, 5);
       grid(w, h, 22, 34, 0.5, (x, y, i, j) => pen.path((c) => c.ellipse(x + chance(i, j) * 16, y, 4 + chance(i, j, 1) * 9, 10 + chance(i, j, 2) * 22, 0, 0, TURN), 'rgba(124,76,24,0.13)', 0));
     },
   },
   cloth: {
+    solid: true,
     draw(pen, w, h) {
       pen.fill(w, h, '#e0cd9c');
       pen.path((c) => {
@@ -374,7 +382,7 @@ const KINDS = {
       for (let i = 0; i < count; i++) for (const y of [7, h - 7]) pen.circle(-w / 2 + ((i + 0.5) * w) / count, y, 2.6, '#4a3a20', 0);
     },
   },
-  paper: { draw: (pen, w, h, tint) => {
+  paper: { solid: true, draw: (pen, w, h, tint) => {
     pen.fill(w, h, '#f4eeda');
     const [n, m] = [Math.max(1, Math.round(w / 40)), Math.max(1, Math.round(h / 38))];
     pen.path((c) => {
@@ -383,6 +391,7 @@ const KINDS = {
     }, null, 5, tint);
   } },
   lattice: {
+    solid: true,
     draw(pen, w, h, tint) {
       const [n, m] = [Math.max(2, Math.round(w / 17)), Math.max(2, Math.round(h / 17))];
       const [dark, light] = [mix(tint, '#000000', 0.45), mix(tint, '#ffffff', 0.3)];
@@ -403,7 +412,7 @@ const KINDS = {
 
 /** Draws glass on a canvas so that it covers a window of w by h units. scale is how many pixels one unit gets. */
 export function drawGlass(ctx, id, w, h, scale, { tint = '#6b472c', shape = 'straight' } = {}) {
-  const { draw, picture } = KINDS[id];
+  const { draw, picture, solid } = KINDS[id];
   const grow = picture ? Math.min(w / 170, h / 225) : 1;
   ctx.save();
   ctx.scale(scale, -scale);
@@ -413,7 +422,7 @@ export function drawGlass(ctx, id, w, h, scale, { tint = '#6b472c', shape = 'str
   ctx.rect(-w / grow / 2, 0, w / grow, h / grow);
   ctx.clip();
   ctx.lineJoin = 'round';
-  draw(createPen(ctx), w / grow, h / grow, tint, shape);
+  draw(createPen(ctx, solid), w / grow, h / grow, tint, shape);
   ctx.restore();
 }
 

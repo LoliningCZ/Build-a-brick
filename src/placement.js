@@ -19,7 +19,7 @@ import { SHAPES } from './window-looks.js';
 import { BUILD_REACH, orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
 
 /** How far the pointer may move in a tap or while holding, in pixels. A finger is less steady. */
-const SLACK = { pixels: 6, finger: 11 };
+const SLACK = { pixels: 6, finger: 14 };
 const HOLD_TIME = 380;
 /** How close the pointer must be to a wall for a new one to hold on to it, in pixels and in metres. */
 const REACH = { pixels: 26, finger: 38, least: 0.3, most: 0.9 };
@@ -169,6 +169,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       marked: holder ? { wall: holder, opening: holder.openings.find((o) => o.id === markedId) } : wall ? { wall } : floor ? { floor } : null,
       cut: state.cut && { wall, parts: takenParts(wall) },
       moving: Boolean(state.corner),
+      steady: Boolean(state.corner || state.dragging),
       scalable: !state.placing,
       draft: state.drawing && { wall: state.drawing.wall, wrong: Boolean(state.drawing.problem) },
       signs: signs(walls),
@@ -287,8 +288,10 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     const from = edges
       ? { x: edges.left ? x : x + width, y: edges.bottom ? y : y + height }
       : { x: x + width / 2, y: y + height / 2 };
+    // Pressing what you already hold may be just a tap, so its settings stay until it really moves.
+    const again = state.selectedId === opening.id;
     select({ selectedId: opening.id });
-    state.dragging = { id: opening.id, type: opening.type, edges, grabX: point.x - from.x, grabY: point.y - from.y, target: null, rect: null };
+    state.dragging = { again, id: opening.id, type: opening.type, edges, grabX: point.x - from.x, grabY: point.y - from.y, target: null, rect: null };
     view.controls.enabled = false;
     canvas.style.cursor = edges ? view.handles.cursorFor(edges) : 'grabbing';
     refresh();
@@ -487,6 +490,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     }
     const { id } = under.opening;
     pressed.openingId = id;
+    pressed.part = under.part;
     if (id === state.selectedId) {
       startDragging(under.wall, under.opening, event);
       return;
@@ -536,7 +540,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
 
   addEventListener('pointerup', (event) => {
     if (!pressed || event.pointerId !== pressed.id) return;
-    const { moved, held, openingId } = pressed;
+    const { moved, held, openingId, part } = pressed;
     const { dragging, corner, drawing, start, held: under } = state;
     release();
     canvas.style.cursor = '';
@@ -563,7 +567,7 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       const id = plan && commands.addOpening(plan.wallId, state.placing, plan.x, plan.y, plan.style);
       if (id) select({ selectedId: id });
     } else if (!moved && !held) {
-      if (openingId) view.toggleOpen(openingId);
+      if (openingId) view.toggleOpen(openingId, part);
       if (openingId !== state.selectedId) state.selectedId = null;
       // A tap on open land puts the settings away; a tap on a wall keeps them.
       const onWall = openingId || view.wallUnder(event, model.walls);
@@ -585,8 +589,12 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     else if (hasGap(state.selectedFloorId)) commands.removeFloor(state.selectedFloorId);
   }
 
-  /** The selected window, once you have let go of it. Its settings would be in the way while you drag it. */
-  const windowInHand = () => (!state.dragging && findOpening(state.selectedId)?.type === 'window' ? state.selectedId : null);
+  /** The selected window, except while you move or scale it, when its settings would be in the way. */
+  const windowInHand = () => {
+    const { dragging, selectedId } = state;
+    const still = !dragging || (dragging.again && !dragging.target);
+    return still && findOpening(selectedId)?.type === 'window' ? selectedId : null;
+  };
 
   return { state, refresh, windowInHand, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
 }
