@@ -4,7 +4,7 @@
 // Along a wall, x runs from 0 at a to wall.length at b, and y up from the ground.
 // Seen from its outside, a is the left end and b the right end.
 // gaps are the places where a piece was cut out of a wall; see gaps.js.
-// A window has a look; see window-looks.js.
+// Doors and windows have a look; see door-looks.js and window-looks.js.
 // floors has one floor for every room; see floor-plan.js.
 
 import { lengthOf } from './curve.js';

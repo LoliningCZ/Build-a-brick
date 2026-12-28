@@ -27,16 +27,16 @@ const solid = (shape) => shape.length > 2;
 function around(shape, { x, y, steps }) {
   const kept = [];
   let rest = shape;
-  for (const { y0, x0, y1, x1 } of steps) {
+  for (const { y0, y1, x0, x1, a0 = -x0, a1 = -x1, b0 = x0, b1 = x1 } of steps) {
     const [below, above] = split(rest, (p) => p[1] - y - y0);
     if (solid(below)) kept.push(below);
     if (!solid(above)) return kept;
     const [level, higher] = split(above, (p) => p[1] - y - y1);
     if (solid(level)) {
-      const half = (p) => x0 + ((x1 - x0) * (p[1] - y - y0)) / (y1 - y0);
-      const [left, middle] = split(level, (p) => p[0] - x + half(p));
+      const side = (p, from, to) => x + from + ((to - from) * (p[1] - y - y0)) / (y1 - y0);
+      const [left, middle] = split(level, (p) => p[0] - side(p, a0, a1));
       if (solid(left)) kept.push(left);
-      const [, right] = split(middle, (p) => p[0] - x - half(p));
+      const [, right] = split(middle, (p) => p[0] - side(p, b0, b1));
       if (solid(right)) kept.push(right);
     }
     if (!solid(higher)) return kept;
@@ -46,12 +46,13 @@ function around(shape, { x, y, steps }) {
   return kept;
 }
 
-/** Removes the insides of the holes from all meshes in group. A hole is { x, y, steps }, with steps from stepsOf. */
+/** Removes the insides of the holes from all meshes in group. A hole is { x, y, steps }, with steps from stepsOf or rowsOf. */
 export function cutHoles(group, holes) {
   if (!holes.length) return;
   const bounds = holes.map(({ x, y, steps }) => {
-    const wide = Math.max(...steps.flatMap(({ x0, x1 }) => [x0, x1]));
-    return [x - wide, x + wide, y + steps[0].y0, y + steps.at(-1).y1];
+    const left = Math.min(...steps.flatMap(({ x0, x1, a0 = -x0, a1 = -x1 }) => [a0, a1]));
+    const right = Math.max(...steps.flatMap(({ x0, x1, b0 = x0, b1 = x1 }) => [b0, b1]));
+    return [x + left, x + right, y + steps[0].y0, y + steps.at(-1).y1];
   });
   group.updateMatrixWorld(true);
   const back = group.matrixWorld.clone().invert();

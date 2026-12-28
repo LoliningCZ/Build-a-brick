@@ -293,10 +293,15 @@ export function createMaterials() {
     });
   });
 
+  const metals = new Map();
+  /** The material for the metal on a door. Bright kinds glow a little, because there is nothing around them to reflect. */
+  const forMetal = ({ id, color, roughness, metalness, glow = '#000000' }) => remember(metals, id, () => new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: glow, emissiveIntensity: 0.5 }));
+
   const grain = woodTexture({ grain: 1 });
   const perWall = new Map();
   const shared = {
     forFrame,
+    forMetal,
     wood: new THREE.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 1.2, vertexColors: true, roughness: 0.85 }),
     iron: new THREE.MeshStandardMaterial({ color: '#2f2d2c', roughness: 0.5, metalness: 0.6 }),
     glass: new THREE.MeshStandardMaterial({

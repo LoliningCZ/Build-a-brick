@@ -1,9 +1,11 @@
 // The left panel, the add menu, the hint line and the keyboard shortcuts.
-import { doorKind } from './doors.js';
+import { doorKind, doorLookOf } from './door-looks.js';
+import { createDoorPanel } from './door-panel.js';
 import { createFloorPanel } from './floor-panel.js';
 import { createWallPanel } from './wall-panel.js';
 import { createWindowPanel } from './window-panel.js';
 import { touchesOn } from './joints.js';
+import { wallOfOpening } from './model.js';
 import { findSpot } from './openings.js';
 import { isSmall, openSettings } from './small-screen.js';
 
@@ -16,6 +18,8 @@ export function createUi({ model, commands, getPlacement, goHome }) {
   const floorPanel = createFloorPanel({ model, commands, onClose: () => getPlacement().cancel() });
 
   const windowPanel = createWindowPanel({ model, commands, onClose: () => getPlacement().cancel() });
+
+  const doorPanel = createDoorPanel({ model, commands, onClose: () => getPlacement().cancel() });
 
   function toggleMenu(open) {
     menu.hidden = !open;
@@ -78,6 +82,7 @@ export function createUi({ model, commands, getPlacement, goHome }) {
     bend: 'It cannot bend further around its doors and windows.',
     openings: 'Its doors and windows would no longer fit.',
   };
+  const openingWith = (id) => wallOfOpening(model, id).openings.find((o) => o.id === id);
   /** On a phone a hint is one short line. */
   const say = (long, short) => (isSmall() ? short : long);
 
@@ -86,7 +91,7 @@ export function createUi({ model, commands, getPlacement, goHome }) {
   function hintFor({ placing, selectedId, dragging, selectedWallId, selectedFloorId, start, held, drawing, corner, cut, pieces }) {
     if (dragging?.edges && dragging.rect) {
       const { width, height } = dragging.rect;
-      const name = dragging.type === 'door' ? doorKind(width) : 'window';
+      const name = dragging.type === 'door' ? doorKind(width, doorLookOf(openingWith(dragging.id))) : 'window';
       return `${name[0].toUpperCase()}${name.slice(1)}, ${width.toFixed(2)} × ${height.toFixed(2)} m`;
     }
     if (corner) return PROBLEMS[corner.problem] ?? 'Let go to keep this shape.';
@@ -136,7 +141,8 @@ export function createUi({ model, commands, getPlacement, goHome }) {
       remove.disabled = state.cut !== null || (!state.selectedId && !state.selectedWallId && !getPlacement().hasGap(state.selectedFloorId));
       wallPanel.update(state.cut ? null : state.selectedWallId);
       floorPanel.update(state.selectedFloorId);
-      windowPanel.update(getPlacement().windowInHand());
+      windowPanel.update(getPlacement().inHand('window'));
+      doorPanel.update(getPlacement().inHand('door'));
       // While you place something, the plus is the way to stop.
       const busy = state.placing !== null;
       add.classList.toggle('stop', busy);

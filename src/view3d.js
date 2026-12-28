@@ -168,10 +168,10 @@ export function createView(canvas, biome) {
       const { wall } = marked;
       const places = stepsAlong(wall).map((s) => placeAt(wall, s));
       clearance.setSubject({ id: `wall ${wall.id}`, points: places.flatMap(([x, z]) => [0, wall.height].map((y) => new THREE.Vector3(x, y, z))) });
-    } else if (marked?.wall && opening.type === 'window' && scalable) {
+    } else if (marked?.wall && scalable) {
       const { x, y, width, height } = opening;
       const places = [x, x + width].map((s) => placeAt(marked.wall, s));
-      clearance.setSubject({ id: `window ${opening.id}`, points: places.flatMap(([px, pz]) => [y, y + height].map((up) => new THREE.Vector3(px, up, pz))) });
+      clearance.setSubject({ id: `opening ${opening.id}`, points: places.flatMap(([px, pz]) => [y, y + height].map((up) => new THREE.Vector3(px, up, pz))) });
     } else clearance.setSubject(null);
     if (curved) {
       const { x, y, width, height } = opening;

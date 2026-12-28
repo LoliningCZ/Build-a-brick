@@ -1,6 +1,7 @@
 // Every look a window can have, as plain data: material, shape, glass, the colour of its frame, a pattern inside
 // the arch, shutters with their own colour, extras around it, and how it opens.
 // The outlines of the shapes are in window-shapes.js, and the glass is drawn in glass.js.
+import { doorLookOf } from './door-looks.js';
 import { FINISHES } from './finishes.js';
 
 /** size is how a new shape looks best, as [width, height] in metres. Every shape can be scaled freely from there. */
@@ -105,8 +106,14 @@ export const defaultLook = (material = 'wood') => ({
 export const lookOf = ({ look }) => ({ ...defaultLook(look?.material), ...look });
 export const frameOf = ({ material, frame }) => WINDOWS[material].frames.find(({ id }) => id === frame);
 
-/** In a curved wall a window is a row of flat panes, so it keeps a straight top there. Its own shape comes back with a straight wall. */
-export const shapeIn = (wall, opening) => (opening.type !== 'window' || wall.bend ? 'straight' : lookOf(opening).shape);
+/**
+ * The shape of a door or window. In a curved wall a window is a row of flat panes, so it keeps a straight top there.
+ * Its own shape comes back with a straight wall.
+ */
+export function shapeIn(wall, opening) {
+  if (opening.type === 'door') return doorLookOf(opening).shape;
+  return wall.bend ? 'straight' : lookOf(opening).shape;
+}
 
 /** The pattern inside a window, as far as its shape can have it. */
 export const patternOf = ({ pattern }, shape) => (PATTERNS.find(({ id }) => id === pattern).for.includes(shape) ? pattern : 'none');

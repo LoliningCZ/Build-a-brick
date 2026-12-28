@@ -1,4 +1,4 @@
-// The outlines of windows. Every shape is the same on both sides, so only its right half is worked out:
+// The outlines of windows and doors. Every shape is the same on both sides, so only its right half is worked out:
 // as [x, y] places from the bottom to the top, where x is the distance from the middle.
 
 const ROUND = 14;
@@ -36,6 +36,7 @@ const HEADS = {
   trefoil: trefoil(),
   horseshoe: [...arc(0, 0.5 * Math.sin(0.738), 0.5, -0.738, 0, 6), ...arc(0, 0.5 * Math.sin(0.738), 0.5, 0, Math.PI / 2).slice(1)],
   triangle: [[0.5, 0], [0, 0.55]],
+  shouldered: [...arc(0.5, 0.13, 0.13, -Math.PI / 2, -Math.PI, 8), [0.37, 0.27]],
 };
 /** An arch in a low window gets flatter, so some of its sides stays straight. */
 const MOST_HEAD = 0.86;
@@ -51,6 +52,7 @@ function halfOf(shape, width, height) {
       [stem, arm - stem], [width / 2, arm - stem], [width / 2, arm + stem], [stem, arm + stem], [stem, height],
     ];
   }
+  if (shape === 'leaning') return [[width / 2, 0], [width * 0.375, height]];
   const head = HEADS[shape];
   if (!head) return [[width / 2, 0], [width / 2, height]];
   const tall = head.at(-1)[1] * width;
@@ -144,6 +146,25 @@ export function widen(points, by) {
 
 /** Whether a shape stands on a flat sill. */
 export const hasSill = (shape) => shape !== 'round' && shape !== 'slit';
+
+/** The same for the part of a shape on one side, or for any other that has no gaps from left to right: { y0, a0, b0, y1, a1, b1 }. */
+export function rowsOf(points) {
+  const ys = [...new Set(points.map((p) => Math.round(p[1] * 1e6) / 1e6))].sort((a, b) => a - b);
+  return ys.slice(1).flatMap((y1, i) => {
+    const y0 = ys[i];
+    if (y1 - y0 < 1e-5) return [];
+    const middle = (y0 + y1) / 2;
+    const sides = points.flatMap((p, k) => {
+      const q = points[(k + 1) % points.length];
+      if (p[1] > middle === q[1] > middle) return [];
+      const at = (y) => p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]);
+      return [[at(middle), at(y0), at(y1)]];
+    }).sort((a, b) => a[0] - b[0]);
+    if (sides.length < 2) return [];
+    const [left, right] = [sides[0], sides.at(-1)];
+    return [{ y0, a0: left[1], b0: right[1], y1, a1: left[2], b1: right[2] }];
+  });
+}
 
 /** The steps of an outline that is the same on both sides, from the bottom up: { from, to } with their y and x, to cut a hole. */
 export function stepsOf(points) {

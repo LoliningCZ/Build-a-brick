@@ -1,4 +1,6 @@
 // Every change to the building goes through here, which is what makes undo and redo work.
+import { widestOpening } from './curve.js';
+import { doorSizeFor } from './door-looks.js';
 import { findFloor, settleFloors } from './floor-plan.js';
 import { cutWall, fillGaps, findOpenRooms, followGaps, removeWall } from './gaps.js';
 import { touchesOn } from './joints.js';
@@ -11,8 +13,8 @@ import { faceOutwards } from './rooms.js';
 export function createCommands(model, onChange) {
   const past = [];
   const future = [];
-  // The look you last gave to a window. New ones take it over.
-  let latestWindow = null;
+  // The looks you last gave to a door and to a window. New ones take them over.
+  const latest = { door: null, window: null };
   // The building as it was before a slider started to move.
   let beforeTrying = null;
 
@@ -86,11 +88,20 @@ export function createCommands(model, onChange) {
     }),
     /** Changes the look of a window. With another shape it also gets the best size for that, unless it was scaled by hand. */
     setWindow: (id, look) => change(() => {
-      latestWindow = look;
+      latest.window = look;
       const [wall, opening] = locate(id);
       const size = look.shape !== lookOf(opening).shape && !wall.bend && sizeFor(opening, look.shape);
       const spot = size && findSpot(wall, 'window', opening.x + opening.width / 2, opening.y + opening.height / 2, { ignoreId: id, size, touches: touchesOn(wall, model.walls) });
       Object.assign(opening, spot, { look: { ...look } });
+    }),
+    /** The same for a door. One with a fan or side windows is larger too. */
+    setDoor: (id, look) => change(() => {
+      latest.door = look;
+      const [wall, opening] = locate(id);
+      const best = doorSizeFor(opening, look);
+      const size = best && { ...best, width: Math.min(best.width, widestOpening(wall, 'door')) };
+      const spot = size && findSpot(wall, 'door', opening.x + opening.width / 2, opening.height / 2, { ignoreId: id, size, touches: touchesOn(wall, model.walls) });
+      Object.assign(opening, spot, { look: structuredClone(look) });
     }),
     removeOpening: (id) => change(() => {
       const [wall] = locate(id);
@@ -153,7 +164,7 @@ export function createCommands(model, onChange) {
       onChange();
     },
 
-    latestWindow: () => latestWindow,
+    latestLook: (type) => latest[type],
     undo: () => step(past, future),
     redo: () => step(future, past),
     canUndo: () => past.length > 0,

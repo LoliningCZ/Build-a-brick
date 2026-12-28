@@ -3,7 +3,8 @@
 // from there; letting go right away selects the wall or floor, with its settings. A selected wall has a
 // handle at each end and one in the middle that bends it, and a piece can be cut out of it.
 // Also places new doors and windows.
-import { MOST_BEND, bendFor, directionAt, placeAt, placeOn, stepsAlong } from './curve.js';
+import { MOST_BEND, bendFor, directionAt, placeAt, placeOn, stepsAlong, widestOpening } from './curve.js';
+import { bestDoorSize } from './door-looks.js';
 import { findFloor, floorAt } from './floor-plan.js';
 import { SMALLEST_CUT, fillGaps, findOpenRooms, followGaps, planCut } from './gaps.js';
 import { createHoldRing } from './hold-ring.js';
@@ -210,10 +211,14 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
   /** How close is close enough to line up, at a place on a wall. */
   const alignReach = (event, wall, x) => Math.min(ALIGN.most, Math.max(ALIGN.least, view.metresFor(event.pointerType === 'touch' ? ALIGN.finger : ALIGN.pixels, placeAt(wall, x))));
 
-  /** What a new door or window is like in this wall: { size, look }. A window takes over the look you chose last. */
+  /** What a new door or window is like in this wall: { size, look }. It takes over the look you chose last. */
   function newOpening(wall) {
-    const look = state.placing === 'window' ? commands.latestWindow() : null;
+    const look = commands.latestLook(state.placing);
     const usual = usualSize(wall, state.placing);
+    if (look && state.placing === 'door') {
+      const { width, height } = bestDoorSize(look);
+      return { size: { ...usual, width: Math.min(width, widestOpening(wall, 'door')), height }, look };
+    }
     if (!look || wall.bend) return { size: usual, look };
     const [width, height] = SHAPES.find(({ id }) => id === look.shape).size;
     return { size: { ...usual, width, height }, look };
@@ -589,12 +594,12 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     else if (hasGap(state.selectedFloorId)) commands.removeFloor(state.selectedFloorId);
   }
 
-  /** The selected window, except while you move or scale it, when its settings would be in the way. */
-  const windowInHand = () => {
+  /** The selected door or window, except while you move or scale it, when its settings would be in the way. */
+  const inHand = (type) => {
     const { dragging, selectedId } = state;
     const still = !dragging || (dragging.again && !dragging.target);
-    return still && findOpening(selectedId)?.type === 'window' ? selectedId : null;
+    return still && findOpening(selectedId)?.type === type ? selectedId : null;
   };
 
-  return { state, refresh, windowInHand, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
+  return { state, refresh, inHand, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
 }

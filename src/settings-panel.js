@@ -12,6 +12,10 @@ const tool = (id) => {
   return `<button class="mini" data-press="${id}" aria-label="${title}" title="${title}">${innerHTML}</button>`;
 };
 
+/** Most choices are one of a list. Where the value is a list itself, any of them can go together, and 'none' stands for none. */
+const isChosen = (value, id) => (Array.isArray(value) ? (id === 'none' ? !value.length : value.includes(id)) : value === id);
+const has = (finish, key, id) => isChosen(finish[key], id);
+
 /** A row of small round samples with a title, for a choice that comes with another one. */
 export function swatches(key, title, list, chosen) {
   const button = ({ id, name, tints }) => `<button data-key="${key}" data-value="${id}" aria-pressed="${id === chosen.id}" aria-label="${name}" title="${name}">${sample({ tints })}</button>`;
@@ -20,7 +24,7 @@ export function swatches(key, title, list, chosen) {
 
 /** More choices with pictures below the others, with their own key. */
 export function pictures(key, title, list, icon, chosen) {
-  const button = ({ id, name }) => `<button data-key="${key}" data-value="${id}" aria-pressed="${id === chosen}">${icon(id)}<span>${name}</span></button>`;
+  const button = ({ id, name }) => `<button data-key="${key}" data-value="${id}" aria-pressed="${isChosen(chosen, id)}">${icon(id)}<span>${name}</span></button>`;
   return `<h3>${title}</h3><div class="options pictures" role="group" aria-label="${title}">${list.map(button).join('')}</div>`;
 }
 
@@ -30,8 +34,6 @@ export function words(key, title, list, chosen) {
   return `<h3>${title}</h3><div class="switch two" role="group" aria-label="${title}">${list.map(button).join('')}</div>`;
 }
 
-/** Most choices are one of a list. Where a finish has a list itself, any of them can go together, and 'none' stands for none. */
-const has = (finish, key, id) => (Array.isArray(finish[key]) ? (id === 'none' ? !finish[key].length : finish[key].includes(id)) : finish[key] === id);
 function choose(finish, key, id) {
   if (!Array.isArray(finish[key])) return id;
   if (id === 'none') return [];
