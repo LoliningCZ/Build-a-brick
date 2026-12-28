@@ -1,15 +1,16 @@
-// Cuts everything on a wall off along a plane, so walls meet cleanly at a corner.
+// Cuts everything on a wall off along a plane or a curve, so walls meet cleanly at a corner.
 import * as THREE from 'three';
 
-const SIZES = { position: 3, normal: 3, uv: 2, color: 3 };
+const SIZES = { position: 3, normal: 3, uv: 2, color: 3, place: 3 };
 
-/** Keeps the part of a geometry on the inner side of the plane. Triangles across it are split. */
-function cutGeometry(geometry, plane) {
+/** Keeps the part of a geometry where beyond(point) is below 0. Triangles across the cut are split. */
+function cutGeometry(geometry, beyond) {
   const { position } = geometry.attributes;
   const far = new Float32Array(position.count);
+  const point = new THREE.Vector3();
   let [inside, outside] = [true, true];
   for (let i = 0; i < position.count; i++) {
-    far[i] = plane.normal.x * position.getX(i) + plane.normal.y * position.getY(i) + plane.normal.z * position.getZ(i) + plane.constant;
+    far[i] = beyond(point.fromBufferAttribute(position, i));
     if (far[i] > 1e-5) inside = false;
     else outside = false;
   }
@@ -54,20 +55,23 @@ function cutGeometry(geometry, plane) {
   geometry.setIndex(index);
 }
 
-/** Leaves out every thread that reaches past the plane. */
-function cutLines(geometry, plane) {
+/** Leaves out every thread that reaches past the cut. */
+function cutLines(geometry, beyond) {
   const { array } = geometry.attributes.position;
   const kept = [];
   const point = new THREE.Vector3();
   for (let i = 0; i < array.length; i += 6) {
-    if ([0, 3].every((k) => plane.distanceToPoint(point.fromArray(array, i + k)) <= 0)) kept.push(...array.subarray(i, i + 6));
+    if ([0, 3].every((k) => beyond(point.fromArray(array, i + k)) <= 0)) kept.push(...array.subarray(i, i + 6));
   }
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
 }
 
-/** Removes everything in group on the outer side of each plane, which are given in the group's own space. */
-export function trim(group, planes) {
-  if (!planes.length) return;
+/**
+ * Removes everything in group that lies beyond a cut. Each cut is a function that says how far a point in the group's
+ * own space is beyond it, below 0 for what is kept.
+ */
+export function trim(group, cuts) {
+  if (!cuts.length) return;
   group.updateMatrixWorld(true);
   const toGroup = new THREE.Matrix4();
   const back = group.matrixWorld.clone().invert();
@@ -75,24 +79,25 @@ export function trim(group, planes) {
   group.traverse((o) => {
     if (!o.geometry || o.frustumCulled === false) return;
     toGroup.multiplyMatrices(back, o.matrixWorld);
-    for (const plane of planes) {
+    for (const cut of cuts) {
+      const beyond = (point) => cut(point.applyMatrix4(toGroup));
       if (o.isInstancedMesh) {
         let kept = 0;
         const [m, c] = [o.instanceMatrix.array, o.instanceColor.array];
         for (let i = 0; i < o.count; i++) {
           place.set(m[i * 16 + 12], m[i * 16 + 13], m[i * 16 + 14]).applyMatrix4(toGroup);
-          if (plane.distanceToPoint(place) > 0.02) continue;
+          if (cut(place) > 0.02) continue;
           m.copyWithin(kept * 16, i * 16, i * 16 + 16);
           c.copyWithin(kept * 3, i * 3, i * 3 + 3);
           kept++;
         }
         o.count = kept;
       } else if (o.userData.whole) {
-        if (plane.distanceToPoint(place.setFromMatrixPosition(toGroup)) > -0.03) o.visible = false;
+        if (cut(place.setFromMatrixPosition(toGroup)) > -0.03) o.visible = false;
       } else if (o.isLineSegments) {
-        cutLines(o.geometry, plane.clone().applyMatrix4(toGroup.clone().invert()));
+        cutLines(o.geometry, beyond);
       } else if (o.isMesh && o.geometry.index) {
-        cutGeometry(o.geometry, plane.clone().applyMatrix4(toGroup.clone().invert()));
+        cutGeometry(o.geometry, beyond);
       }
     }
   });

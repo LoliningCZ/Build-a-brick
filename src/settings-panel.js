@@ -5,6 +5,13 @@ const halves = (tints) => `linear-gradient(135deg, ${tints[1]} 50%, ${tints[2]} 
 /** A round sample of a colour, or of two. */
 const sample = ({ tints, color }) => `<i style="background:${tints ? halves(tints) : color}"></i>`;
 
+/** On an upright phone the panel covers the toolbar, so it has these buttons itself. ui.js makes them work. */
+const TOOLS = ['undo', 'redo', 'remove'];
+const tool = (id) => {
+  const { innerHTML, title } = document.getElementById(id);
+  return `<button class="mini" data-press="${id}" aria-label="${title}" title="${title}">${innerHTML}</button>`;
+};
+
 /** A row of small round samples with a title, for a choice that comes with another one. */
 export function swatches(key, title, list, chosen) {
   const button = ({ id, name, tints }) => `<button data-key="${key}" data-value="${id}" aria-pressed="${id === chosen.id}" aria-label="${name}" title="${name}">${sample({ tints })}</button>`;
@@ -40,11 +47,21 @@ export function createSettingsPanel({ panel, title, materials, tabs, tabOf, read
     const chosen = (id) => tabOf(id, finish).list.find((o) => o.id === finish[id])?.name ?? '';
     const names = Object.entries(materials);
     panel.innerHTML = `
-      <header><h2>${title}</h2><button data-close aria-label="Close settings" title="Close (Esc)">${TICK}</button></header>
-      <div class="switch ${names.length > 3 ? 'five' : ''}" role="group" aria-label="Material">${names.map(([id, { name }]) => option('material', { id, name }, '', finish)).join('')}</div>
+      <header><h2>${title}</h2>${TOOLS.map(tool).join('')}<button data-close aria-label="Close settings" title="Close (Esc)">${TICK}</button></header>
+      <div class="switch ${{ 2: 'two', 5: 'five' }[names.length] ?? ''}" role="group" aria-label="Material">${names.map(([id, { name }]) => option('material', { id, name }, '', finish)).join('')}</div>
       <div class="tabs" role="tablist">${tabs.map((t) => `
         <button role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}">${t.title}<small>${chosen(t.id)}</small></button>`).join('')}</div>
       <div class="content" role="tabpanel">${content}</div>`;
+  }
+
+  /** On an upright phone the choices are one row. It stays where it was, unless the chosen one is out of sight. */
+  function showChosen(along) {
+    const row = panel.querySelector('.options');
+    const chosen = row.querySelector('[aria-pressed="true"]');
+    row.scrollLeft = along;
+    if (!chosen || row.scrollWidth <= row.clientWidth) return;
+    const [here, there] = [row.getBoundingClientRect(), chosen.getBoundingClientRect()];
+    if (there.left < here.left || there.right > here.right) row.scrollLeft += (there.left + there.right - here.left - here.right) / 2;
   }
 
   // Building takes a moment, so while the slider moves it happens once per frame at most.
@@ -80,6 +97,7 @@ export function createSettingsPanel({ panel, title, materials, tabs, tabOf, read
     if (button.dataset.tab) {
       tab = button.dataset.tab;
       render(finishNow());
+      showChosen(0);
       panel.querySelector(`[data-tab="${tab}"]`).focus();
       return;
     }
@@ -125,8 +143,10 @@ export function createSettingsPanel({ panel, title, materials, tabs, tabOf, read
       }
       shown = now;
       const place = panel.querySelector('.content')?.scrollTop ?? 0;
+      const along = panel.querySelector('.options')?.scrollLeft ?? 0;
       render(finishNow());
       panel.querySelector('.content').scrollTop = place;
+      showChosen(along);
     },
   };
 }

@@ -4,12 +4,15 @@ import { cutWall, fillGaps, findOpenRooms, followGaps, removeWall } from './gaps
 import { touchesOn } from './joints.js';
 import { applyFinish, createWall, findWall, wallOfOpening } from './model.js';
 import { findSpot, resizeSpot } from './openings.js';
+import { lookOf, sizeFor } from './window-looks.js';
 import { bendWall, reshape } from './reshape.js';
 import { faceOutwards } from './rooms.js';
 
 export function createCommands(model, onChange) {
   const past = [];
   const future = [];
+  // The look you last gave to a window. New ones take it over.
+  let latestWindow = null;
   // The building as it was before a slider started to move.
   let beforeTrying = null;
 
@@ -64,12 +67,12 @@ export function createCommands(model, onChange) {
 
   return {
     /** Adds a door or window near the given point. Returns its id, or null when there is no room. */
-    addOpening: (wallId, type, x, y) => change(() => {
+    addOpening: (wallId, type, x, y, { look, size } = {}) => change(() => {
       const wall = findWall(model, wallId);
-      const spot = wall && findSpot(wall, type, x, y, { touches: touchesOn(wall, model.walls) });
+      const spot = wall && findSpot(wall, type, x, y, { ...(size && { size }), touches: touchesOn(wall, model.walls) });
       if (!spot) return null;
       const id = model.nextId++;
-      wall.openings.push({ id, type, ...spot });
+      wall.openings.push({ id, type, ...spot, ...(look && { look: { ...look } }) });
       return id;
     }),
     moveOpening: (id, x, y) => change(() => {
@@ -80,6 +83,14 @@ export function createCommands(model, onChange) {
     resizeOpening: (id, edges, x, y) => change(() => {
       const [wall, opening] = locate(id);
       if (opening) Object.assign(opening, resizeSpot(wall, opening, edges, x, y, touchesOn(wall, model.walls)));
+    }),
+    /** Changes the look of a window. With another shape it also gets the best size for that, unless it was scaled by hand. */
+    setWindow: (id, look) => change(() => {
+      latestWindow = look;
+      const [wall, opening] = locate(id);
+      const size = look.shape !== lookOf(opening).shape && !wall.bend && sizeFor(opening, look.shape);
+      const spot = size && findSpot(wall, 'window', opening.x + opening.width / 2, opening.y + opening.height / 2, { ignoreId: id, size, touches: touchesOn(wall, model.walls) });
+      Object.assign(opening, spot, { look: { ...look } });
     }),
     removeOpening: (id) => change(() => {
       const [wall] = locate(id);
@@ -142,6 +153,7 @@ export function createCommands(model, onChange) {
       onChange();
     },
 
+    latestWindow: () => latestWindow,
     undo: () => step(past, future),
     redo: () => step(future, past),
     canUndo: () => past.length > 0,

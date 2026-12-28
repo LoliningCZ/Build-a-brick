@@ -8,18 +8,23 @@ import { createField } from './field.js';
 import { createMarkers } from './markers.js';
 import { createMaterials } from './materials.js';
 import { createHandles } from './handles.js';
+import { createQuality } from './quality.js';
+import { createClearance } from './small-screen.js';
 import { standOn } from './wall-group.js';
 
 export function createView(canvas, biome) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  // The sun stands still, so shadows are only drawn again when something in the building changes.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   const field = createField(scene, biome);
   const rig = createCamera(canvas, field.groundAt);
   const { camera, controls } = rig;
+  const clearance = createClearance(camera, canvas);
   const building = createBuilding(scene, createMaterials());
   const handles = createHandles(scene, camera, canvas);
   const markers = createMarkers(scene, camera, canvas);
@@ -45,7 +50,11 @@ export function createView(canvas, biome) {
       state.value += Math.sign(state.target - state.value) * step;
       moving = true;
     }
-    if (moving) building.swing(easedOpenness);
+    if (moving) {
+      building.swing(easedOpenness);
+      renderer.shadowMap.needsUpdate = true;
+    }
+    return moving;
   }
 
   const outline = new THREE.LineSegments(
@@ -120,6 +129,7 @@ export function createView(canvas, biome) {
   function show({ walls, gaps, floors }, { marked = null, scalable = false, draft = null, signs = {}, moving = false, cut = null } = {}) {
     const { rooms, changed } = building.show(walls, gaps, floors, moving);
     if (changed) {
+      renderer.shadowMap.needsUpdate = true;
       building.swing(easedOpenness);
       const places = walls.flatMap((w) => stepsAlong(w).map((s) => placeAt(w, s)));
       const middle = [0, 1].map((k) => (places.length ? (Math.min(...places.map((p) => p[k])) + Math.max(...places.map((p) => p[k]))) / 2 : 0));
@@ -140,6 +150,16 @@ export function createView(canvas, biome) {
     const room = rooms.find(({ id }) => id === marked?.floor);
     floorOutline.visible = Boolean(room);
     if (room) outlineFloor(room.outline);
+    if (room) clearance.setSubject({ id: `floor ${room.id}`, points: room.outline.flat().map(([x, z]) => new THREE.Vector3(x, 0, z)) });
+    else if (marked?.wall && !opening) {
+      const { wall } = marked;
+      const places = stepsAlong(wall).map((s) => placeAt(wall, s));
+      clearance.setSubject({ id: `wall ${wall.id}`, points: places.flatMap(([x, z]) => [0, wall.height].map((y) => new THREE.Vector3(x, y, z))) });
+    } else if (marked?.wall && opening.type === 'window' && scalable) {
+      const { x, y, width, height } = opening;
+      const places = [x, x + width].map((s) => placeAt(marked.wall, s));
+      clearance.setSubject({ id: `window ${opening.id}`, points: places.flatMap(([px, pz]) => [y, y + height].map((up) => new THREE.Vector3(px, up, pz))) });
+    } else clearance.setSubject(null);
     if (curved) {
       const { x, y, width, height } = opening;
       outlineWall(marked.wall, { from: x - 0.13, to: x + width + 0.13, bottom: y - 0.09, top: y + height + 0.11, out: marked.wall.thickness / 2 + 0.12 });
@@ -255,20 +275,39 @@ export function createView(canvas, biome) {
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
+    if (!width || !height) return;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    rig.setShape(width / height);
+    clearance.apply();
+    // A new size empties the picture, so it is drawn again at once.
+    quality.wake();
   }
-  addEventListener('resize', resize);
+  const quality = createQuality(({ pixels, grass, shadow }) => {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, pixels));
+    field.setGrass(grass);
+    field.setShadowSize(shadow);
+    renderer.shadowMap.needsUpdate = true;
+  });
+  // Safari on iPhones tells the new size late when the phone is turned, so the canvas itself is watched.
+  new ResizeObserver(resize).observe(canvas);
   resize();
+  for (const name of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(name, quality.wake, { passive: true, capture: true });
+  // A phone may take the graphics away while the page is in the background. Three.js puts everything back but the shadows.
+  canvas.addEventListener('webglcontextrestored', () => { renderer.shadowMap.needsUpdate = true; });
 
   let last = 0;
   const centre = new THREE.Vector3();
+  const seen = new THREE.Vector3();
+  let moving = false;
   function frame(time) {
+    if (!quality.frame(time, moving)) return;
     const seconds = Math.min(0.1, (time - last) / 1000);
     last = time;
-    animateLeaves(seconds);
+    seen.copy(camera.position);
+    const swinging = animateLeaves(seconds);
     rig.update(seconds);
+    const sliding = clearance.update(seconds);
+    moving = swinging || sliding || seen.distanceToSquared(camera.position) > 1e-8;
     camera.updateMatrixWorld();
     handles.update();
     markers.update();
@@ -280,7 +319,7 @@ export function createView(canvas, biome) {
   renderer.setAnimationLoop(frame);
 
   return {
-    camera, controls, field, frame, goHome: rig.goHome, handles, markers, metresFor, openingUnder, placeUnder,
+    camera, controls, field, frame, goHome: rig.goHome, handles, markers, metresFor, openingUnder, placeUnder, quality,
     planePoint, renderer, setDrawing, show, sideOf, toggleOpen, wallUnder,
   };
 }

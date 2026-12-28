@@ -51,7 +51,6 @@ const GROUND = {
   sand: { count: 500, colors: null, size: [0.5, 1] },
   gravel: { count: 1500, colors: null, size: [1.5, 3.4] },
   straw: { count: 620, colors: ['#d9bb6a', '#c9a751', '#e6cf88', '#b8954a'], long: 26 },
-  leaves: { count: 190, colors: ['#b5652b', '#c98a35', '#8a4a26', '#a33d25', '#d3a544'], size: [3, 5] },
   meadow: { count: 900, colors: ['#8fbf45', '#7aa938', '#9fcb55', '#6b9a30'], long: 13 },
 };
 

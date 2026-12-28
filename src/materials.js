@@ -282,9 +282,21 @@ export function createMaterials() {
     };
   };
 
+  /** The material for the frame of a window. Its colours come from the parts of the frame. */
+  const frames = new Map();
+  const forFrame = (material, type) => remember(frames, `${material}-${type.id}`, () => {
+    const texture = material === 'stone'
+      ? remember(textures, type.pattern, () => stoneTexture(type.pattern))
+      : remember(textures, `${type.grain}-${type.flecks}`, () => woodTexture(type));
+    return new THREE.MeshStandardMaterial({
+      map: texture, bumpMap: texture, bumpScale: material === 'stone' ? 1.6 : 1.2, vertexColors: true, roughness: type.pattern === 'veined' ? 0.45 : 0.86,
+    });
+  });
+
   const grain = woodTexture({ grain: 1 });
   const perWall = new Map();
   const shared = {
+    forFrame,
     wood: new THREE.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 1.2, vertexColors: true, roughness: 0.85 }),
     iron: new THREE.MeshStandardMaterial({ color: '#2f2d2c', roughness: 0.5, metalness: 0.6 }),
     glass: new THREE.MeshStandardMaterial({

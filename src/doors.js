@@ -9,6 +9,8 @@ import { createRandom } from './random.js';
 const FRAME_TINT = '#5d3b22';
 const DOUBLE_FROM = 1.5;
 const GATE_FROM = 2.7;
+/** High enough to cover the edge of any floor behind it. */
+const THRESHOLD = 0.065;
 
 export function doorKind(width) {
   if (width >= GATE_FROM) return 'gate';
@@ -85,7 +87,7 @@ export function buildDoor({ width, height }, thickness, materials) {
   boxes.add([-w - 0.05, 0, -d], [-w + frame, height, d], { tint: FRAME_TINT, offset: 1 });
   boxes.add([w - frame, 0, -d], [w + 0.05, height, d], { tint: FRAME_TINT, offset: 2 });
   boxes.add([-w - 0.1, height - frame, -d - 0.015], [w + 0.1, height + 0.07, d + 0.015], { tint: FRAME_TINT, grain: 0, offset: 3 });
-  boxes.add([-w + frame, 0, -d], [w - frame, 0.04, d], { tint: FRAME_TINT, grain: 0, offset: 4 });
+  boxes.add([-w + frame, 0, -d], [w - frame, THRESHOLD, d], { tint: FRAME_TINT, grain: 0, offset: 4 });
 
   // Strips behind the leaves close the gap around them.
   const stop = w - frame - 0.035;
@@ -100,8 +102,8 @@ export function buildDoor({ width, height }, thickness, materials) {
   const inner = w - frame - 0.012;
   const leafWidth = kind === 'door' ? inner * 2 : inner - 0.004;
   for (const side of kind === 'door' ? [1] : [1, -1]) {
-    const leaf = createLeaf(-side * inner, 0.05, 0.04, side);
-    leaf.add(...buildLeaf(side, leafWidth, height - frame - 0.06, isGate, materials));
+    const leaf = createLeaf(-side * inner, THRESHOLD + 0.01, 0.04, side);
+    leaf.add(...buildLeaf(side, leafWidth, height - frame - THRESHOLD - 0.02, isGate, materials));
     group.add(leaf);
   }
   return group;

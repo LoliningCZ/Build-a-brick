@@ -95,7 +95,6 @@ export const FLOORS = {
       { id: 'straw', name: 'Straw', best: 'loam', specials: only('dusty') },
       { id: 'sand', name: 'Sand', best: 'golden', specials: only('mossy') },
       { id: 'gravel', name: 'Gravel', best: 'grey', specials: only('dusty', 'mossy') },
-      { id: 'leaves', name: 'Forest floor', best: 'humus', specials: only('mossy') },
       { id: 'meadow', name: 'Meadow', best: 'loam', specials: only(), grass: true },
     ],
     types: [

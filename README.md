@@ -8,7 +8,7 @@ Windows curve along with the wall, with flat panes. A piece can be cut out of an
 Scaling rebuilds them to suit their size: a door becomes a double door and then a gate, and a window gets more panes.
 Every wall can be wood, stone or plaster, in many shapes and types, with timber beams in a pattern of your choice
 and a special finish such as scorched, icy, mossy, overgrown with vines or full of cobwebs. Every special finish is on the outside of the wall and has a "How much" slider.
-Every room has its own floor: 36 patterns of wood, parquet, stone, tile and earth, with a choice of colours, direction and border,
+Every room has its own floor: 35 patterns of wood, parquet, stone, tile and earth, with a choice of colours, direction and border,
 and cracked, dusty or mossy as special finishes.
 
 ## Start
@@ -30,8 +30,9 @@ npm run dev
 | Hold a wall or a floor, then drag | Draw a wall from there; it takes over the look of the wall it connects to |
 | Press **+**, choose Door or Window, click a wall | Place it |
 | Tap a door or window | Open or close it |
-| Hold a door or window for a moment | Select it |
+| Hold a door or window for a moment | Select it; a window also opens its settings, with its shape, glass and frame |
 | Drag it once selected (or keep holding and drag) | Move it |
+| Follow the dashed lines while placing, moving or scaling | Line it up with other doors and windows, space them evenly, or centre it in the wall |
 | Drag a dot on its edge or corner | Scale it, width and height separately |
 | Press Delete or the bin button | Remove the selected one |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
@@ -49,6 +50,10 @@ npm run dev
 | Home, or the house button | Back to the building |
 
 On a touch screen, one finger turns the view and two fingers move and zoom. A second finger stops a wall you are drawing.
+
+On a phone the tools sit at the bottom when you hold it upright, and the settings open there too: swipe sideways through the choices. Held sideways, the settings are on the right. The game draws less grass and fewer pixels when a device cannot keep up.
+
+It needs a browser from 2022 or newer, such as Safari 15.4.
 
 There is no saving yet: reloading the page starts again with one empty wall.
 
@@ -68,6 +73,7 @@ There is no saving yet: reloading the page starts again with one empty wall.
 | `reshape.js` | Moves a corner or bends a wall, with everything attached to it |
 | `commands.js` | Every change, with undo and redo |
 | `placement.js` | Mouse and touch: drawing walls, placing, opening, selecting, moving, scaling |
+| `opening-guides.js` | Lines a door or window up with others, and finds the dashed lines to show |
 | `handles.js` | The dots for scaling |
 | `markers.js` | The dots, dashed lines and length while you draw or reshape walls |
 | `hold-ring.js` | The ring that fills while you hold something |
@@ -78,20 +84,25 @@ There is no saving yet: reloading the page starts again with one empty wall.
 | `floor-finishes.js` | Every floor material, pattern, colour, border and special finish, as editable data |
 | `floor-plan.js` | Which floor belongs to which room, also when walls move or divide it |
 | `floor-patterns.js` | Draws the patterns of floors, piece by piece |
-| `floors.js`, `floor-growth.js` | Build the floor of a room, with its border, and the moss, straw, gravel or leaves on it |
+| `floors.js`, `floor-growth.js` | Build the floor of a room, with its border, and the moss, straw or gravel on it |
 | `outline.js` | Cuts and shrinks shapes to fit rooms of any form |
 | `building.js` | All walls and floors in the scene |
 | `timber.js`, `masonry.js`, `plaster.js`, `beams.js` | Wooden, stone and plaster walls, and the beam patterns |
 | `moss.js`, `vines.js`, `ice.js`, `cobwebs.js` | What grows or hangs on a wall |
 | `surface.js` | Where the face and the ledge of a wall are |
 | `doors.js`, `windows.js` | Build doors and windows for any size |
+| `window-looks.js` | Every window shape, glass and frame, as editable data |
+| `window-shapes.js`, `holes.js` | The outlines of windows, and holes of any shape in finished walls |
+| `glass.js` | Draws leaded and coloured glass |
 | `leaf.js` | The hinged part shared by doors and windows |
 | `boxes.js`, `copies.js`, `noise.js`, `measure.js`, `cutout.js`, `polygons.js`, `materials.js`, `textures.js`, `random.js` | Shared helpers |
 | `marks.js`, `floor-marks.js` | Shader code for cracks, dust and other marks |
 | `camera.js` | Moving around |
 | `view3d.js` | The three.js scene |
+| `small-screen.js` | What is different on a phone, and room beside its settings for what you change |
+| `quality.js` | Fewer pixels and less grass where the device cannot keep up |
 | `ui.js`, `style.css` | The left panel and the hints |
-| `settings-panel.js`, `wall-panel.js`, `floor-panel.js`, `floor-pictures.js` | The settings on the right, for walls and floors |
+| `settings-panel.js`, `wall-panel.js`, `floor-panel.js`, `floor-pictures.js`, `window-panel.js`, `window-pictures.js` | The settings on the right, for walls, floors and windows |
 
 ## Other commands
 

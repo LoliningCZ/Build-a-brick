@@ -7,6 +7,7 @@ import { curvesWindows, radiusOf } from './curve.js';
 import { cutOut } from './cutout.js';
 import { buildDoor } from './doors.js';
 import { describe } from './finishes.js';
+import { cutHoles } from './holes.js';
 import { buildIce } from './ice.js';
 import { buildMasonry } from './masonry.js';
 import { buildMoss } from './moss.js';
@@ -14,7 +15,8 @@ import { buildVines } from './vines.js';
 import { cutShape, rectangle } from './polygons.js';
 import { buildPlaster } from './plaster.js';
 import { buildTimber } from './timber.js';
-import { buildWindow } from './windows.js';
+import { shapeIn } from './window-looks.js';
+import { buildWindow, holeFor } from './windows.js';
 
 const BUILDERS = { wood: buildTimber, stone: buildMasonry, plaster: buildPlaster };
 
@@ -23,7 +25,10 @@ const BUILDERS = { wood: buildTimber, stone: buildMasonry, plaster: buildPlaster
  * stones, before openings are cut out of them. Moss and vines grow along those.
  */
 function buildStructure(wall, materials, shapes = null) {
-  const { length, openings, finish } = wall;
+  const { length, finish } = wall;
+  // Only square holes are left open while building. The others are cut out of the finished wall.
+  const isStraight = (opening) => shapeIn(wall, opening) === 'straight';
+  const openings = wall.openings.filter(isStraight);
   const boxes = createBoxes();
   // Hands over each solid piece of a rectangle, already moved so the wall is centred.
   const each = (rect, use) => {
@@ -39,6 +44,8 @@ function buildStructure(wall, materials, shapes = null) {
   const group = new THREE.Group();
   BUILDERS[finish.material]({ wall, type: describe(finish).type, boxes, each, eachShape, group, materials });
   group.add(new THREE.Mesh(boxes.build(), materials.forWall(finish)));
+  cutHoles(group, wall.openings.filter((o) => !isStraight(o)).map((o) => ({ x: o.x + o.width / 2 - length / 2, y: o.y, steps: holeFor(shapeIn(wall, o), o) })));
+  // Beams go around every window at some distance, whatever its shape.
   if (finish.beams !== 'none') group.add(buildBeams(wall, materials, shapes && ((shape) => shapes.push(shape))));
   return group;
 }
@@ -61,7 +68,7 @@ export function buildWall(wall, materials) {
   for (const opening of openings) {
     const part = opening.type === 'door'
       ? buildDoor(opening, thickness, materials)
-      : buildWindow(opening, thickness, materials, curvesWindows(wall) ? radiusOf(wall) : Infinity);
+      : buildWindow(opening, thickness, materials, shapeIn(wall, opening), curvesWindows(wall) ? radiusOf(wall) : Infinity);
     part.position.set(opening.x + opening.width / 2 - length / 2, opening.y, 0);
     // Lets the scene find and swing the leaves that belong to this opening.
     for (const child of part.children) if (child.userData.openAngle) child.userData.openingId = opening.id;

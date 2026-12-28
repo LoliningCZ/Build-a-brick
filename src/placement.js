@@ -3,17 +3,19 @@
 // from there; letting go right away selects the wall or floor, with its settings. A selected wall has a
 // handle at each end and one in the middle that bends it, and a piece can be cut out of it.
 // Also places new doors and windows.
-import { MOST_BEND, bendFor, directionAt, placeAt, placeOn } from './curve.js';
+import { MOST_BEND, bendFor, directionAt, placeAt, placeOn, stepsAlong } from './curve.js';
 import { findFloor, floorAt } from './floor-plan.js';
 import { SMALLEST_CUT, fillGaps, findOpenRooms, followGaps, planCut } from './gaps.js';
 import { createHoldRing } from './hold-ring.js';
 import { touchesOn } from './joints.js';
 import { createWall, findWall, wallOfOpening } from './model.js';
-import { findSpot, resizeSpot } from './openings.js';
+import { alignEdges, alignMove } from './opening-guides.js';
+import { findSpot, resizeSpot, usualSize } from './openings.js';
 import { middleOf } from './outline.js';
 import { aside, distance, dot, samePlace, subtract, towards } from './plane.js';
 import { bendWall, mostBend, reshape } from './reshape.js';
 import { roomSize } from './rooms.js';
+import { SHAPES } from './window-looks.js';
 import { BUILD_REACH, orderEnds, planCorner, planEnd, planStart, wallProblem } from './wall-plan.js';
 
 /** How far the pointer may move in a tap or while holding, in pixels. A finger is less steady. */
@@ -21,6 +23,8 @@ const SLACK = { pixels: 6, finger: 11 };
 const HOLD_TIME = 380;
 /** How close the pointer must be to a wall for a new one to hold on to it, in pixels and in metres. */
 const REACH = { pixels: 26, finger: 38, least: 0.3, most: 0.9 };
+/** How close is close enough for a door or window to line up with another one. */
+const ALIGN = { pixels: 9, finger: 13, least: 0.03, most: 0.18 };
 const HANDLE_HEIGHT = 0.12;
 /** A wall that is almost straight, a quarter or half a circle becomes exactly that: [angle, how close]. */
 const CATCHES = [[0, 0.16], [Math.PI / 2, 0.12], [Math.PI, 0.2]];
@@ -57,8 +61,8 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       return model.walls.map((wall) => ({ ...wall, openings: wall.openings.map((o) => (o.id === dragging.id ? { ...o, ...dragging.rect } : o)) }));
     }
     if (placing && preview) {
-      const { wallId, ...spot } = preview;
-      return model.walls.map((wall) => (wall.id === wallId ? { ...wall, openings: [...wall.openings, { id: 'preview', type: placing, ...spot }] } : wall));
+      const { wallId, spot, style } = preview;
+      return model.walls.map((wall) => (wall.id === wallId ? { ...wall, openings: [...wall.openings, { id: 'preview', type: placing, ...spot, ...(style.look && { look: style.look }) }] } : wall));
     }
     return model.walls;
   }
@@ -86,9 +90,24 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
 
   const curveNote = (bend) => ({ [Math.PI / 2]: 'quarter circle', [Math.PI]: 'half circle' })[Math.abs(bend)] ?? '';
 
+  /** Dashed lines on the side of a wall that you see, from [x, y, x, y] on that wall. */
+  function linesOn(wall, lines) {
+    const off = view.sideOf(wall) * (wall.thickness / 2 + 0.16);
+    return lines.flatMap(([x0, y0, x1, y1]) => {
+      const steps = x0 === x1 ? [x0, x1] : stepsAlong(wall, Math.min(x0, x1), Math.max(x0, x1));
+      const places = steps.map((x, i) => {
+        const [px, pz] = placeAt(wall, x, off);
+        return [px, y0 + ((y1 - y0) * i) / (steps.length - 1), pz];
+      });
+      return places.slice(1).map((place, i) => [places[i], place]);
+    });
+  }
+
   /** Dots, dashed lines and the length that belong to what you are doing. */
   function signs(walls) {
-    const { drawing, start, corner, cut } = state;
+    const { drawing, start, corner, cut, dragging, placing, preview } = state;
+    if (dragging?.lines) return { lines: linesOn(wallOfOpening(model, dragging.id), dragging.lines) };
+    if (placing && preview) return { lines: linesOn(findWall(model, preview.wallId), preview.lines) };
     const up = ([x, z], y) => [x, y, z];
     if (drawing) {
       const { from, to, wall } = drawing;
@@ -187,10 +206,31 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     refresh();
   }
 
-  function updatePreview(event) {
+  /** How close is close enough to line up, at a place on a wall. */
+  const alignReach = (event, wall, x) => Math.min(ALIGN.most, Math.max(ALIGN.least, view.metresFor(event.pointerType === 'touch' ? ALIGN.finger : ALIGN.pixels, placeAt(wall, x))));
+
+  /** What a new door or window is like in this wall: { size, look }. A window takes over the look you chose last. */
+  function newOpening(wall) {
+    const look = state.placing === 'window' ? commands.latestWindow() : null;
+    const usual = usualSize(wall, state.placing);
+    if (!look || wall.bend) return { size: usual, look };
+    const [width, height] = SHAPES.find(({ id }) => id === look.shape).size;
+    return { size: { ...usual, width, height }, look };
+  }
+
+  /** Where a new door or window would go, as { wallId, x, y, spot, lines }. x and y are its middle, spot is the place it gets. */
+  function planOpening(event) {
     const point = view.wallUnder(event, model.walls);
-    const spot = point && findSpot(point.wall, state.placing, point.x, point.y, { touches: touchesOn(point.wall, model.walls) });
-    const next = spot && { wallId: point.wall.id, ...spot };
+    if (!point) return null;
+    const { wall } = point;
+    const style = newOpening(wall);
+    const { x, y, lines } = alignMove(wall, model.walls, { type: state.placing, ...style.size }, point.x, point.y, alignReach(event, wall, point.x));
+    const spot = findSpot(wall, state.placing, x, y, { size: style.size, touches: touchesOn(wall, model.walls) });
+    return spot && { wallId: wall.id, x, y, spot, style, lines: lines(spot) };
+  }
+
+  function updatePreview(event) {
+    const next = planOpening(event);
     if (JSON.stringify(next) === JSON.stringify(state.preview)) return;
     state.preview = next;
     refresh();
@@ -386,12 +426,16 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     const point = wall && view.planePoint(event, wall);
     if (!point) return;
     const opening = findOpening(dragging.id);
-    const target = { x: point.x - dragging.grabX, y: point.y - dragging.grabY };
+    const wanted = [point.x - dragging.grabX, point.y - dragging.grabY, alignReach(event, wall, point.x)];
+    const { lines, ...target } = dragging.edges
+      ? alignEdges(wall, model.walls, opening, dragging.edges, ...wanted)
+      : alignMove(wall, model.walls, opening, ...wanted);
     const touches = touchesOn(wall, model.walls);
     dragging.target = target;
     dragging.rect = dragging.edges
       ? resizeSpot(wall, opening, dragging.edges, target.x, target.y, touches)
       : findSpot(wall, dragging.type, target.x, target.y, { ignoreId: dragging.id, size: opening, touches });
+    dragging.lines = dragging.rect ? lines(dragging.rect) : [];
     refreshSoon();
   }
 
@@ -515,8 +559,8 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
       else commands.moveOpening(id, target.x, target.y);
     }
     if (!moved && state.placing) {
-      const point = view.wallUnder(event, model.walls);
-      const id = point && commands.addOpening(point.wall.id, state.placing, point.x, point.y);
+      const plan = planOpening(event);
+      const id = plan && commands.addOpening(plan.wallId, state.placing, plan.x, plan.y, plan.style);
       if (id) select({ selectedId: id });
     } else if (!moved && !held) {
       if (openingId) view.toggleOpen(openingId);
@@ -541,5 +585,8 @@ export function createPlacement({ canvas, model, commands, view, onUpdate }) {
     else if (hasGap(state.selectedFloorId)) commands.removeFloor(state.selectedFloorId);
   }
 
-  return { state, refresh, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
+  /** The selected window, once you have let go of it. Its settings would be in the way while you drag it. */
+  const windowInHand = () => (!state.dragging && findOpening(state.selectedId)?.type === 'window' ? state.selectedId : null);
+
+  return { state, refresh, windowInHand, startPlacing, cancel, removeSelected, hasGap, startCut, stopCut, finishCut };
 }

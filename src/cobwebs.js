@@ -9,6 +9,7 @@ import { strength } from './finishes.js';
 import { measureFace } from './measure.js';
 import { createRandom } from './random.js';
 import { faceAt, ledge, onOpening, roomBelow } from './surface.js';
+import { shapeIn } from './window-looks.js';
 
 const ACROSS = 16;
 const ALONG = 10;
@@ -311,6 +312,8 @@ export function buildCobwebs(wall, materials, structure) {
   }
 
   openings.forEach((opening, i) => {
+    // Webs need straight edges and corners to hold on to.
+    if (shapeIn(wall, opening) !== 'straight') return;
     const { x, y, width, type } = opening;
     const number = Number(opening.id) || 0;
     if (much >= 1.1 + Math.min(i, 3) * 0.15) veil(opening, 61 + number * 5);
@@ -324,7 +327,9 @@ export function buildCobwebs(wall, materials, structure) {
 
   // In the corners of each frame. Doors and windows swing out through these, so they shrink into their corner in time.
   const corners = [];
-  openings.forEach(({ id, type, x, y, width, height }, i) => {
+  openings.forEach((opening, i) => {
+    const { id, type, x, y, width, height } = opening;
+    if (shapeIn(wall, opening) !== 'straight') return;
     const number = Number(id) || 0;
     const door = type === 'door';
     const jamb = door ? (width >= 2.7 ? 0.19 : 0.13) : 0.08;

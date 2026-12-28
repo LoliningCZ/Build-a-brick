@@ -13,6 +13,10 @@ const ui = createUi({ model, commands, getPlacement: () => placement, goHome: vi
 const placement = createPlacement({ canvas, model, commands, view, onUpdate: (state) => ui.update(state) });
 
 placement.refresh();
+view.goHome();
+
+// Safari would otherwise zoom the whole page when two fingers pinch.
+addEventListener('gesturestart', (event) => event.preventDefault());
 
 // Handy in the browser console while developing.
 if (import.meta.env.DEV) window.builder = { model, commands, view, placement };

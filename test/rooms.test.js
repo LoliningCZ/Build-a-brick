@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MeshBasicMaterial, Vector3 } from 'three';
+import { MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { createCommands } from '../src/commands.js';
 import { bulgeOf, placeAt, placeOn, widestOpening } from '../src/curve.js';
 import { FINISHES, defaultFinish } from '../src/finishes.js';
@@ -15,7 +15,7 @@ import { planCorner, planEnd, planStart, wallProblem } from '../src/wall-plan.js
 
 const plain = new MeshBasicMaterial();
 const materials = Object.fromEntries(['wood', 'iron', 'glass', 'snow', 'ice', 'moss', 'leaf', 'web', 'thread'].map((name) => [name, plain]));
-materials.forWall = () => plain;
+materials.forWall = materials.forFrame = () => plain;
 
 /** A model with one wall between each pair of neighbours in a list of places. */
 function build(...lines) {
@@ -280,6 +280,55 @@ test('a window in a curved wall has flat panes, and its frame follows the curve'
         }
       });
     }
+  }
+});
+
+test('where a curved wall meets others, nothing is open and nothing sticks out', () => {
+  // Two walls, connected, and then the connection bent; and three walls at one place.
+  for (const [bend, ...lines] of [
+    [-2.2, [[-2.2, 1.4], [-1.5, 0], [1.3, 0], [1.6, -3]]],
+    [2.6, [[-2.2, 1.4], [-1.5, 0], [1.3, 0], [1.6, -3]]],
+    [1.5, [[-3, 0.5], [0, 0], [3, 0]], [[0, 0], [0.2, 3]]],
+    [-1.5, [[-3, 0.5], [0, 0], [3, 0]], [[0, 0], [0.2, 3]]],
+  ]) {
+    const { model } = build(...lines);
+    const [first] = lines;
+    const joint = first[1];
+    const { id } = model.walls.find((w) => first.length === 4 ? [w.a, w.b].every((p) => p[1] === 0) : [w.a, w.b].some((p) => p[0] === 3));
+    const { walls, problem } = bendWall(model.walls, id, bend);
+    assert.equal(problem, null);
+    const bent = walls.find((w) => w.id === id);
+    const groups = walls.map((wall) => {
+      const group = buildWallGroup(describeWall(wall, walls), materials);
+      standOn(group, wall);
+      group.updateMatrixWorld(true);
+      return group;
+    });
+    const ray = new Raycaster();
+    for (let i = -15; i <= 15; i++) {
+      for (let j = -15; j <= 15; j++) {
+        const place = [joint[0] + i * 0.0151 + 0.0007, joint[1] + j * 0.0151 + 0.0003];
+        const on = walls.some((w) => {
+          const { along, off } = placeOn(w, place);
+          return along > 0 && along < w.length && Math.abs(off) < w.thickness / 2 + 0.04;
+        });
+        if (!on || distance(place, joint) > 0.23) continue;
+        ray.set(new Vector3(place[0], 5, place[1]), new Vector3(0, -1, 0));
+        assert.ok(ray.intersectObjects(groups, true)[0]?.point.y > 2.8, `${bend}: open at ${place}`);
+      }
+    }
+    // The curved wall keeps its place, and does not run on past its ends.
+    const p = new Vector3();
+    groups[walls.indexOf(bent)].traverse((o) => {
+      if (!o.isMesh) return;
+      const { position } = o.geometry.attributes;
+      for (const k of o.geometry.index.array) {
+        p.fromBufferAttribute(position, k).applyMatrix4(o.matrixWorld);
+        const { off } = placeOn(bent, [p.x, p.z]);
+        const past = Math.min(distance([p.x, p.z], bent.a), distance([p.x, p.z], bent.b));
+        assert.ok(Math.abs(off) < bent.thickness / 2 + 0.08 || past < 0.5, `${bend}: sticks out at ${p.x} ${p.z}`);
+      }
+    });
   }
 });
 

@@ -1,5 +1,6 @@
 // Signs in the scene while you build: dots at the ends of a wall, a dashed line, and a wall's length.
 import * as THREE from 'three';
+import { isSmall, openSettings, upright } from './small-screen.js';
 
 function picture(draw) {
   const canvas = document.createElement('canvas');
@@ -151,9 +152,13 @@ export function createMarkers(scene, camera, canvas) {
     if (shown.label.tools) {
       // Its buttons stay within reach, beside the panels.
       const half = label.offsetWidth / 2;
-      const edge = Math.min(innerWidth, ...[...document.querySelectorAll('.settings:not([hidden])')].map((panel) => panel.offsetLeft));
-      left = Math.max(half + 100, Math.min(edge - half - 12, x));
-      top = Math.max(label.offsetHeight + 12, Math.min(innerHeight - 80, top));
+      const panel = openSettings();
+      const below = upright.matches;
+      const right = (!below && panel?.offsetLeft) || canvas.clientWidth;
+      const bottom = below ? (panel?.offsetTop ?? canvas.clientHeight - 90) - 12 : canvas.clientHeight - 80;
+      left = Math.max(half + (below ? 12 : 100), Math.min(right - half - 12, x));
+      // On a phone the hint is at the top.
+      top = Math.max(label.offsetHeight + (isSmall() ? 44 : 12), Math.min(bottom, top));
     }
     label.style.transform = `translate(-50%, -100%) translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
   }

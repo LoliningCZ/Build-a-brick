@@ -163,7 +163,7 @@ export function buildFloor({ id, points, halves, holes, angle, anchor, finish, r
 
   const group = new THREE.Group();
   group.rotation.set(-Math.PI / 2, 0, turn);
-  group.position.set(anchor[0], rank * 0.004, anchor[1]);
+  group.position.set(anchor[0], Math.min(rank, 4) * 0.004, anchor[1]);
   const addMesh = (boxes, look) => {
     const mesh = new THREE.Mesh(boxes.build(), materials.forFloor(look));
     mesh.receiveShadow = true;

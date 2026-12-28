@@ -8,7 +8,7 @@ import { ledge } from '../src/surface.js';
 import { buildWall } from '../src/walls.js';
 
 const plain = new MeshBasicMaterial();
-const materials = { forWall: () => plain, wood: plain, iron: plain, glass: plain, snow: plain, ice: plain, moss: plain, leaf: plain, web: plain, thread: plain };
+const materials = { forFrame: () => plain, forWall: () => plain, wood: plain, iron: plain, glass: plain, snow: plain, ice: plain, moss: plain, leaf: plain, web: plain, thread: plain };
 const openings = [
   { id: 1, type: 'door', x: 0.7, y: 0, width: 2.9, height: 2.3 },
   { id: 2, type: 'window', x: 4.4, y: 0.9, width: 2.6, height: 1.7 },

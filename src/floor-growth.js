@@ -1,4 +1,4 @@
-// What lies or grows on a floor: moss in the joints, straw, gravel, leaves, and the crumbs in the dust.
+// What lies or grows on a floor: moss in the joints, straw, gravel, and the crumbs in the dust.
 // Everything has a fixed place on the land, so nothing jumps when the walls of the room move.
 import * as THREE from 'three';
 import { Copies, smooth } from './copies.js';
@@ -104,14 +104,6 @@ function stalkGeometry() {
   return g;
 }
 
-function leafGeometry() {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -0.3, 0.32, 0.1, 0, 0.45, 0, 0.3, 0.32, 0.1, -0.2, 0.72, 0.1, 0.2, 0.72, 0.1, 0, 1, 0.08], 3));
-  g.setIndex([0, 2, 1, 0, 3, 2, 1, 2, 4, 2, 3, 5, 2, 5, 6, 2, 6, 4]);
-  g.computeVertexNormals();
-  return g;
-}
-
 const range = (random, from, to) => from + random() * (to - from);
 
 /**
@@ -126,26 +118,12 @@ const LITTER = {
   }],
   sand: [{ each: 90, most: 9000, shape: 'stone', colors: (tints) => tints, light: [0.8, 1.3], lie: (random) => stone(random, 0.003 + random() ** 6 * 0.018) }],
   gravel: [{ each: 1000, most: 34000, shape: 'stone', colors: (tints) => tints, light: [0.75, 1.35], lie: (random) => ({ ...stone(random, range(random, 0.009, 0.02)), up: random() * 0.008 - 0.004 }) }],
-  leaves: [
-    { each: 60, most: 5000, shape: 'stone', colors: (tints) => tints, light: [0.7, 1.3], lie: (random) => stone(random, 0.004 + random() ** 3 * 0.014) },
-    {
-      each: 460, most: 26000, shape: 'leaf', colors: () => ['#b5652b', '#c98a35', '#8a4a26', '#a33d25', '#d3a544', '#6f5a2e', '#7d5a34'], light: [0.7, 1.15],
-      lie: (random, patch) => {
-        if (random() > patch * 1.25 + 0.1) return null;
-        const size = range(random, 0.045, 0.1);
-        return { up: 0.004 + random() * 0.02, turn: [(random() - 0.5) * 0.5, (random() - 0.5) * 0.6, random() * 6.3], size: [size, size, size] };
-      },
-    },
-    { each: 7, most: 900, shape: 'stick', colors: () => ['#5a4630', '#6d563b'], light: [0.8, 1.2], lie: (random) => ({ up: 0.008, turn: [0, 0, random() * 6.3], size: [0.006, range(random, 0.1, 0.4), 0.006] }) },
-  ],
   dust: [{ each: 34, most: 6000, shape: 'stone', colors: () => ['#b3a68c', '#9c8f78', '#c9bda5', '#7e7263'], light: [0.8, 1.1], byAmount: true, lie: (random) => stone(random, 0.0025 + random() ** 4 * 0.011) }],
 };
 const stone = (random, size) => ({ up: 0, turn: [random() * 3, random() * 3, random() * 6], size: [size, size * range(random, 0.7, 1), size * 0.75] });
 const SHAPES = {
   stone: () => new THREE.IcosahedronGeometry(1, 0),
   stalk: stalkGeometry,
-  leaf: leafGeometry,
-  stick: () => new THREE.CylinderGeometry(1, 0.6, 1, 5),
 };
 
 export function litter(kind, type, { area: [x0, y0, x1, y1], contains, near, top, much }, materials) {
@@ -172,6 +150,6 @@ export function litter(kind, type, { area: [x0, y0, x1, y1], contains, near, top
         }
       }
     }
-    return copies.mesh(SHAPES[shape](), shape === 'leaf' || shape === 'stalk' ? materials.leaf : materials.moss);
+    return copies.mesh(SHAPES[shape](), shape === 'stalk' ? materials.leaf : materials.moss);
   }));
 }

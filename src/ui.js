@@ -2,8 +2,10 @@
 import { doorKind } from './doors.js';
 import { createFloorPanel } from './floor-panel.js';
 import { createWallPanel } from './wall-panel.js';
+import { createWindowPanel } from './window-panel.js';
 import { touchesOn } from './joints.js';
 import { findSpot } from './openings.js';
+import { isSmall, openSettings } from './small-screen.js';
 
 export function createUi({ model, commands, getPlacement, goHome }) {
   const $ = (id) => document.getElementById(id);
@@ -12,6 +14,8 @@ export function createUi({ model, commands, getPlacement, goHome }) {
   const wallPanel = createWallPanel({ model, commands, onClose: () => getPlacement().cancel() });
 
   const floorPanel = createFloorPanel({ model, commands, onClose: () => getPlacement().cancel() });
+
+  const windowPanel = createWindowPanel({ model, commands, onClose: () => getPlacement().cancel() });
 
   function toggleMenu(open) {
     menu.hidden = !open;
@@ -37,6 +41,10 @@ export function createUi({ model, commands, getPlacement, goHome }) {
   undo.addEventListener('click', () => commands.undo());
   redo.addEventListener('click', () => commands.redo());
   remove.addEventListener('click', () => getPlacement().removeSelected());
+  document.addEventListener('click', ({ target }) => {
+    const tool = target.closest?.('[data-press]');
+    if (tool) $(tool.dataset.press).click();
+  });
   $('scene').addEventListener('pointerdown', () => toggleMenu(false));
 
   addEventListener('keydown', (event) => {
@@ -70,6 +78,9 @@ export function createUi({ model, commands, getPlacement, goHome }) {
     bend: 'It cannot bend further around its doors and windows.',
     openings: 'Its doors and windows would no longer fit.',
   };
+  /** On a phone a hint is one short line. */
+  const say = (long, short) => (isSmall() ? short : long);
+
   const roomFor = (type) => model.walls.some((wall) => findSpot(wall, type, wall.length / 2, wall.height / 2, { touches: touchesOn(wall, model.walls) }));
 
   function hintFor({ placing, selectedId, dragging, selectedWallId, selectedFloorId, start, held, drawing, corner, cut, pieces }) {
@@ -82,29 +93,40 @@ export function createUi({ model, commands, getPlacement, goHome }) {
     if (drawing) {
       if (drawing.problem) return PROBLEMS[drawing.problem];
       if (drawing.closes) return 'The walls close a room, so it gets a floor.';
-      if (drawing.like) return 'Connected. The new wall takes over the look of this one.';
+      if (drawing.like) return say('Connected. The new wall takes over the look of this one.', 'Connected. It takes over this look.');
       return 'Let go to build the wall.';
     }
     if (start) {
-      if (held?.wallId) return 'Let go to change this wall, or drag to build on to it.';
-      if (held?.floorId) return 'Let go to change this floor, or drag to build a wall here.';
+      if (held?.wallId) return say('Let go to change this wall, or drag to build on to it.', 'Let go to change it, or drag to build on.');
+      if (held?.floorId) return say('Let go to change this floor, or drag to build a wall here.', 'Let go to change it, or drag to build.');
       return 'Keep holding, then drag to build a wall.';
     }
-    if (cut) return `Slide the two markers around the part to take out. ${touch ? 'Tap the tick' : 'Press Enter'} to cut.`;
+    if (cut) return say(`Slide the two markers around the part to take out. ${touch ? 'Tap the tick' : 'Press Enter'} to cut.`, 'Slide the markers, then tap the tick.');
     if (pieces !== null) return ['The wall is gone.', 'Cut. Hold the wall to change it.', 'Two walls now. Hold either one to change it.'][pieces];
     if (placing) {
-      if (!model.walls.length) return `Build a wall first, then put the ${placing} in it. ${stop()} to stop.`;
-      if (!roomFor(placing)) return `There is no room left for another ${placing}. ${stop()} to stop.`;
+      if (!model.walls.length) return say(`Build a wall first, then put the ${placing} in it. ${stop()} to stop.`, 'Build a wall first. Tap the cross to stop.');
+      if (!roomFor(placing)) return say(`There is no room left for another ${placing}. ${stop()} to stop.`, `No room left for another ${placing}.`);
       return `${touch ? 'Tap' : 'Click'} a wall to place the ${placing}. ${stop()} to stop.`;
     }
-    if (selectedId) return `Drag to move it. Drag a dot to scale it. ${removeIt()} to remove it.`;
-    if (selectedWallId) return `Drag an end to reshape the room, or the middle to bend the wall. ${touch ? 'Tap' : 'Click'} the scissors to cut a piece out.`;
-    if (selectedFloorId && getPlacement().hasGap(selectedFloorId)) return `Choose how this floor looks. ${removeIt()} to remove it.`;
-    if (selectedFloorId) return `Choose how this floor looks. ${touch ? 'Tap' : 'Click'} outside it when you are done.`;
+    if (selectedId) return say(`Drag to move it. Drag a dot to scale it. ${removeIt()} to remove it.`, 'Drag it to move, or a dot to scale.');
+    if (selectedWallId) return say(`Drag an end to reshape the room, or the middle to bend the wall. ${touch ? 'Tap' : 'Click'} the scissors to cut a piece out.`, 'Drag the handles, or cut with the scissors.');
+    if (selectedFloorId && getPlacement().hasGap(selectedFloorId)) return say(`Choose how this floor looks. ${removeIt()} to remove it.`, 'Choose how this floor looks.');
+    if (selectedFloorId) return say(`Choose how this floor looks. ${touch ? 'Tap' : 'Click'} outside it when you are done.`, 'Choose how this floor looks.');
     if (!model.walls.length) return 'Hold the grass, then drag to build a wall.';
-    if (!model.walls.some((wall) => wall.openings.length)) return 'Hold the grass, then drag to build a wall. Press + to add a door or a window.';
-    if (model.floors.some((f) => !f.open)) return 'Hold the grass and drag to build. Hold a wall, floor, door or window to change it.';
-    return 'Hold the grass and drag to build. Hold a wall, door or window to change it.';
+    if (!model.walls.some((wall) => wall.openings.length)) return say('Hold the grass, then drag to build a wall. Press + to add a door or a window.', 'Hold the grass, then drag to build a wall.');
+    if (model.floors.some((f) => !f.open)) return say('Hold the grass and drag to build. Hold a wall, floor, door or window to change it.', 'Hold anything you built to change it.');
+    return say('Hold the grass and drag to build. Hold a wall, door or window to change it.', 'Hold anything you built to change it.');
+  }
+
+  /** On a phone a hint fades after a while, except while you are in the middle of something. */
+  function showHint(text, stays) {
+    if (hint.textContent === text && hint.classList.contains('stays') === stays) return;
+    hint.textContent = text;
+    hint.classList.toggle('stays', stays);
+    for (const animation of hint.getAnimations()) {
+      animation.cancel();
+      animation.play();
+    }
   }
 
   return {
@@ -114,12 +136,15 @@ export function createUi({ model, commands, getPlacement, goHome }) {
       remove.disabled = state.cut !== null || (!state.selectedId && !state.selectedWallId && !getPlacement().hasGap(state.selectedFloorId));
       wallPanel.update(state.cut ? null : state.selectedWallId);
       floorPanel.update(state.selectedFloorId);
+      windowPanel.update(getPlacement().windowInHand());
       // While you place something, the plus is the way to stop.
       const busy = state.placing !== null;
       add.classList.toggle('stop', busy);
       add.setAttribute('aria-label', busy ? 'Stop' : 'Add');
       add.title = busy ? 'Stop (Esc)' : 'Add';
-      hint.textContent = hintFor(state);
+      showHint(hintFor(state), busy || Boolean(state.cut || state.drawing || state.corner || state.dragging || state.start));
+      document.body.classList.toggle('settings-open', openSettings() !== null);
+      for (const tool of document.querySelectorAll('[data-press]')) tool.disabled = $(tool.dataset.press).disabled;
     },
   };
 }

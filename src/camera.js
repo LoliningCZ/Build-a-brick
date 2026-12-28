@@ -4,6 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const EYE = 1.35;
 const REACH = 70;
+/** How much wider than the building the first view is, in metres on each side. */
+const MARGIN = 0.4;
 const HOME = { camera: [-4.2, 3.1, 11] };
 const KEYS = {
   KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
@@ -19,6 +21,7 @@ export function createCamera(canvas, groundAt) {
   controls.maxDistance = 65;
   controls.maxPolarAngle = Math.PI / 2 - 0.03;
 
+  const offset = new THREE.Vector3();
   const held = new Set();
   addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -38,16 +41,26 @@ export function createCamera(canvas, groundAt) {
     home = place;
   }
   function goHome() {
-    const away = Math.max(1, home.radius / 4.6);
+    // On an upright phone the view is narrow, so it takes more distance to see the whole building.
+    const seen = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * Math.hypot(HOME.camera[0], HOME.camera[2]);
+    const away = Math.max(1, home.radius / 4.6, (home.radius + MARGIN) / seen);
     controls.target.set(home.x, EYE, home.z);
     camera.position.set(home.x + HOME.camera[0] * away, HOME.camera[1] * away ** 1.4, home.z + HOME.camera[2] * away);
   }
   goHome();
 
+  /** Tells the camera how wide the picture is for its height. Turning a phone keeps the same width in view. */
+  function setShape(aspect) {
+    const narrow = (a) => Math.max(1, 1 / a);
+    offset.subVectors(camera.position, controls.target).multiplyScalar(narrow(aspect) / narrow(camera.aspect));
+    camera.position.addVectors(controls.target, offset);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+
   const speed = new THREE.Vector2();
   const wanted = new THREE.Vector2();
   const forward = new THREE.Vector3();
-  const offset = new THREE.Vector3();
   let turning = 0;
 
   function update(seconds) {
@@ -87,5 +100,5 @@ export function createCamera(canvas, groundAt) {
     camera.position.y = Math.max(camera.position.y, groundAt(camera.position.x, camera.position.z) + 0.45);
   }
 
-  return { camera, controls, goHome, setHome, update };
+  return { camera, controls, goHome, setHome, setShape, update };
 }

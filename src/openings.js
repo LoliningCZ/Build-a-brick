@@ -22,7 +22,7 @@ function collides(a, b) {
 }
 
 /** New doors are a little narrower in a wall that curves a lot. */
-const usualSize = (wall, type) => ({ ...OPENING_TYPES[type], width: Math.min(OPENING_TYPES[type].width, widestOpening(wall, type)) });
+export const usualSize = (wall, type) => ({ ...OPENING_TYPES[type], width: Math.min(OPENING_TYPES[type].width, widestOpening(wall, type)) });
 
 /**
  * Finds the free position closest to where the user points.

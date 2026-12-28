@@ -124,7 +124,7 @@ function plantMaterial(shared, biome, reach, vertexColors) {
       uHills: { value: biome.hillHeight },
     });
     // The height must match groundHeight() above.
-    shader.vertexShader = `uniform float uTime; uniform float uWind; uniform float uHills; uniform sampler2D uBuilt; uniform vec2 uCentre;
+    shader.vertexShader = `uniform float uTime; uniform float uWide; uniform float uWind; uniform float uHills; uniform sampler2D uBuilt; uniform vec2 uCentre;
       float groundHeight(vec2 g) {
         float far = smoothstep(28.0, 84.0, length(g));
         float waves = sin(g.x * 0.055 + 1.3) * cos(g.y * 0.047) + 0.6 * sin(g.x * 0.021 - g.y * 0.034);
@@ -140,7 +140,8 @@ function plantMaterial(shared, biome, reach, vertexColors) {
         vec2 edge = abs(at - uCentre) / reach;
         float size = 1.0 - smoothstep(0.7, 1.0, max(edge.x, edge.y));
         if (texture2D(uBuilt, at / ${BUILT_SIZE.toFixed(1)} + 0.5).r > 0.5) size = 0.0;
-        transformed *= vec3(1.0 + distance(cameraPosition.xz, at) * 0.035, 1.0, 1.0 + distance(cameraPosition.xz, at) * 0.035) * size;
+        float wide = uWide * (1.0 + distance(cameraPosition.xz, at) * 0.035);
+        transformed *= vec3(wide, 1.0, wide) * size;
         float gust = sin(uTime * 1.6 + at.x * 0.45 + at.y * 0.3) + 0.5 * sin(uTime * 3.1 + at.x * 1.7);
         transformed.xz += vec2(0.11, 0.05) * gust * uWind * position.y * position.y * size;
         // No blade leans through a wall into a room.
@@ -254,7 +255,8 @@ function createBuiltMap() {
 export function createField(scene, biome) {
   const group = new THREE.Group();
   const built = createBuiltMap();
-  const shared = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uBuilt: { value: built.texture } };
+  const shared = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uBuilt: { value: built.texture }, uWide: { value: 1 } };
+  let share = 1;
   let light = [];
   let sunDirection = null;
   let hillHeight = 0;
@@ -289,12 +291,34 @@ export function createField(scene, biome) {
         place: (random) => ({ width: 0.8 + random() * 0.6, height: next.grassHeight * (0.9 + random() * 0.5) }),
       }),
     );
+    setGrass(share);
     scene.fog = new THREE.Fog(next.skyHorizon, ...next.fog);
+  }
+
+  /** Shows a share of the plants. Fewer tufts are a little wider, so the land stays green. */
+  function setGrass(next) {
+    share = next;
+    shared.uWide.value = share ** -0.4;
+    group.traverse((o) => {
+      if (!o.isInstancedMesh) return;
+      o.userData.all ??= o.count;
+      o.count = Math.round(o.userData.all * share);
+    });
+  }
+
+  function setShadowSize(size) {
+    const { shadow } = light[0];
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.map = null;
   }
 
   setBiome(biome);
   return {
     setBiome,
+    setGrass,
+    setShadowSize,
     groundAt: (x, z) => groundHeight(x, z, hillHeight),
     /** Clears the grass under the building and lets the sun's shadows reach all of it. */
     setBuilding(walls, gaps, rooms, { x, z, radius }) {

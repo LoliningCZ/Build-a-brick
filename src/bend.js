@@ -5,8 +5,8 @@ import * as THREE from 'three';
 const SIZES = { position: 3, normal: 3, uv: 2, color: 3 };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** Splits all triangles that cross one of the evenly spaced lines, so the shape can bend there. */
-function slice(geometry, step, edge) {
+/** Splits all triangles that cross one of the lines, which are places along the wall in order, so the shape can bend there. */
+function slice(geometry, lines) {
   const names = Object.keys(geometry.attributes).filter((name) => SIZES[name]);
   const { array: place } = geometry.attributes.position;
   let count = geometry.attributes.position.count;
@@ -28,9 +28,10 @@ function slice(geometry, step, edge) {
   for (let i = 0; i < old.length; i += 3) {
     let rest = [old[i], old[i + 1], old[i + 2]];
     const xs = rest.map(x);
-    const [low, high] = [Math.max(-edge, Math.min(...xs)), Math.min(edge, Math.max(...xs))];
-    for (let k = Math.floor(low / step + 1e-6) + 1; k * step < high - 1e-6 && rest.length > 2; k++) {
-      const line = k * step;
+    const [low, high] = [Math.min(...xs) + 1e-6, Math.max(...xs) - 1e-6];
+    for (const line of lines) {
+      if (line <= low) continue;
+      if (line >= high || rest.length < 3) break;
       const [before, after] = [[], []];
       rest.forEach((a, j) => {
         const b = rest[(j + 1) % rest.length];
@@ -67,16 +68,22 @@ export function rememberPlaces(group) {
 
 /**
  * Bends group, whose x runs along the wall from -length / 2 to length / 2. radius is below 0 for a wall
- * that bulges to its inside, where z is below 0. dip gives how far a flat part of some width moves out.
+ * that bulges to its inside, where z is below 0, and Infinity for one that stays straight. dip gives how far a flat
+ * part of some width moves out. extra has more places along the wall where everything is split.
  */
-export function bendGroup(group, length, radius, dip) {
+export function bendGroup(group, length, radius, dip, extra = []) {
   const edge = length / 2;
   // An even number of steps on both sides of the middle, which ends exactly at the ends of the wall.
   const step = edge / Math.ceil(edge / Math.sqrt(8 * 0.002 * Math.abs(radius)));
+  const bends = Number.isFinite(radius);
+  const count = bends ? Math.round(edge / step) : 0;
+  const lines = [...(bends ? Array.from({ length: count * 2 + 1 }, (_, i) => (i - count) * step) : []), ...extra].sort((p, q) => p - q)
+    .filter((line, i, all) => !i || line - all[i - 1] > 1e-6);
   const turned = (s, z) => [(radius + z) * Math.sin(s / radius), (radius + z) * Math.cos(s / radius) - radius];
   const angleAt = (x) => Math.max(-edge, Math.min(edge, x)) / radius;
   /** Where a place on the straight wall ends up. Between two steps it stays on a straight line. */
   const move = (x, z) => {
+    if (!bends) return [x, z];
     if (Math.abs(x) >= edge - 1e-9) {
       const [end, angle] = [Math.sign(x) * edge, angleAt(x)];
       const [u, w] = turned(end, z);
@@ -107,7 +114,7 @@ export function bendGroup(group, length, radius, dip) {
   }
 
   function bendGeometry(geometry, withSlices) {
-    if (withSlices) slice(geometry, step, edge);
+    if (withSlices) slice(geometry, lines);
     const position = geometry.attributes.position.clone();
     const { normal } = geometry.attributes;
     const n = new THREE.Vector3();
@@ -145,7 +152,11 @@ export function bendGroup(group, length, radius, dip) {
         o.geometry.applyMatrix4(toGroup);
         bendGeometry(o.geometry, o.isMesh);
         o.position.set(0, 0, 0);
-      } else visit(o);
+      } else {
+        visit(o);
+        // Its own place is now part of everything in it.
+        new THREE.Matrix4().decompose(o.position, o.quaternion, o.scale);
+      }
     }
   })(group);
 }
